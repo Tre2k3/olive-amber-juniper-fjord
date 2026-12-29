@@ -47,6 +47,12 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+.tiny-live .tiny-camera {
+  margin: 0 8px 0 auto;
+  font-size: 13px;
+  width: 87px;
+  gap: 6px;
+}
 .tiny-live button:hover {
   background: #393150;
 }
@@ -204,6 +210,10 @@
     flex: 1;
   }
   .tiny-line small,
+  .tiny-location {
+    letter-spacing: 0.08em;
+    padding: 0 8px;
+  }
   .tiny-deck button span {
     display: none;
   }

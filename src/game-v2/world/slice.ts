@@ -1080,6 +1080,11 @@ export function buildSlice(): SliceWorld {
     exterior.add(logo);
   }
   addGround({ minX: courtX - 11, maxX: courtX + 11, minZ: courtZ - 7, maxZ: courtZ + 7, y: 0.06 });
+  // Match the two raised asphalt walks outside the playing surface in dress901Court.
+  for (const side of [-1, 1]) {
+    const x = courtX + side * 12.45;
+    addGround({ minX: x - 1.15, maxX: x + 1.15, minZ: courtZ - 8.3, maxZ: courtZ + 8.3, y: 0.08 });
+  }
   const fence = paintedChainLink(chainMat());
   box(22.4, 2.6, 0.08, courtX, 1.3, courtZ - 7.1, fence, exterior);
   box(9.2, 2.6, 0.08, courtX - 6.4, 1.3, courtZ + 7.1, fence, exterior);
@@ -1457,11 +1462,13 @@ export function buildSlice(): SliceWorld {
     z: number,
     pts: { x: number; z: number }[],
     speed: number,
+    stop?: { seconds: number; look: { x: number; z: number } },
   ) => {
     const person = claim(asset);
     if (!person) return;
     const g = spawnCourtActor(person, x, z, exterior);
-    g.userData.route = { pts, i: 1, dir: 1, speed, phase: x };
+    g.userData.route = { pts, i: 1, dir: 1, speed, phase: x, stopSeconds: stop?.seconds };
+    if (stop) g.userData.look = stop.look;
     g.userData.heading = Math.atan2(pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
     pedestrians.push(g);
     billboards.push(g);
@@ -1487,6 +1494,51 @@ export function buildSlice(): SliceWorld {
     }
   };
   // Claim these walkers before the HQ and Beale groups borrow from the shared pool.
+  // At each end of the walk, turn toward the game, river, neon or shop window.
+  pace(
+    P.male21,
+    78.45,
+    -26,
+    [
+      { x: 78.45, z: -28 },
+      { x: 78.45, z: -19.5 },
+    ],
+    1.35,
+    { seconds: 2.4, look: { x: courtX, z: courtZ } },
+  );
+  pace(
+    P.female19,
+    -5,
+    -65.38,
+    [
+      { x: -11, z: -65.38 },
+      { x: 8.5, z: -65.38 },
+    ],
+    2.25,
+    { seconds: 0.65, look: { x: -8, z: -85 } },
+  );
+  pace(
+    P.male22,
+    66.25,
+    -48.25,
+    [
+      { x: 65.2, z: -48.25 },
+      { x: 69.8, z: -48.25 },
+    ],
+    0.86,
+    { seconds: 3.6, look: { x: 74, z: -62 } },
+  );
+  pace(
+    P.female20,
+    20,
+    -7.35,
+    [
+      { x: 19.65, z: -7.35 },
+      { x: 22.1, z: -7.35 },
+    ],
+    0.8,
+    { seconds: 1.85, look: { x: 19.1, z: frontZ } },
+  );
   pace(
     P.female18,
     19,

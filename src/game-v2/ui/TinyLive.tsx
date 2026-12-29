@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Heart, Pause, Play, SkipForward, Volume2, VolumeX, X, RotateCcw } from "lucide-react";
-import { runStage } from "./tiny-stage";
+import {
+  Video,
+  Heart,
+  Pause,
+  Play,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  X,
+  RotateCcw,
+} from "lucide-react";
+import { runStage, type StageView } from "./tiny-stage";
 import { readPad } from "../core/gamepad";
 import "./tiny-live.css";
 
@@ -18,6 +28,13 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
   const player = useRef<HTMLAudioElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cheers = useRef(-Infinity);
+  const camera = useRef<StageView>("Auto");
+  const [view, setView] = useState<StageView>("Auto");
+  function changeView() {
+    camera.current =
+      camera.current === "Auto" ? "Close" : camera.current === "Close" ? "Stage" : "Auto";
+    setView(camera.current);
+  }
   const previous = useRef<boolean[] | null>(null);
   const [count, setCount] = useState(0);
   const [set, setSet] = useState(0);
@@ -41,7 +58,7 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
       if (document.hidden) a.pause();
     };
     document.addEventListener("visibilitychange", hide);
-    const cleanup = runStage(canvas.current!, a, set, asset, cheers, (ok) =>
+    const cleanup = runStage(canvas.current!, a, set, asset, cheers, camera, (ok) =>
       setStatus(ok ? "ready" : "error"),
     );
     return () => {
@@ -94,6 +111,7 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
     const key = (e: KeyboardEvent) => {
       const command = {
         Escape: exit,
+        KeyC: changeView,
         KeyX: onMute,
         Space: toggle,
         KeyE: cheer,
@@ -117,6 +135,7 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
       else if (pressed(0)) cheer();
       else if (pressed(2)) toggle();
       else if (pressed(3)) switchTo(1 - set);
+      else if (pressed(5)) changeView();
     };
     timer = requestAnimationFrame(pad);
     window.addEventListener("keydown", key, true);
@@ -155,6 +174,16 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
         <div className="tiny-location">
           <span /> BEALE STREET
         </div>
+        <button
+          type="button"
+          className="tiny-camera"
+          data-testid="tiny-camera"
+          onClick={changeView}
+          aria-label={"Camera: " + view + ". Change view"}
+          title="Change camera (C)"
+        >
+          <Video size={17} /> {view}
+        </button>
         <button
           type="button"
           aria-label="Leave performance"

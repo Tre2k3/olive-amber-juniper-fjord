@@ -44,6 +44,18 @@ try {
   await preparePage(page, { mouseControls: false });
   // Reproduce a callback queued before the world finished building, even on fast CI.
   await page.addInitScript(() => {
+    // Observe the actual composite, not a second copy of the timing algorithm.
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+      if (image.src?.endsWith("/game-v2/tiny/mouths.webp")) {
+        window.lastLip = {
+          shape: args[0] / args[2],
+          row: args[1] / args[3],
+          zoom: this.getTransform().a / this.canvas.height,
+        };
+      }
+      return draw.call(this, image, ...args);
+    };
     const request = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) =>
       request((now) => {
@@ -134,6 +146,33 @@ try {
   await page.waitForFunction(
     () => document.querySelector('[data-testid="tiny-live"] audio')?.paused,
   );
+  const camera = page.getByTestId("tiny-camera");
+  const checkLip = async (seconds, shape, set) => {
+    await audio.evaluate((a, seconds) => {
+      window.lastLip = null;
+      a.currentTime = seconds;
+    }, seconds);
+    await page.waitForFunction(() => window.lastLip);
+    const lip = await page.evaluate(() => window.lastLip);
+    assert.equal(lip.shape, shape, "Wrong lip shape at " + seconds);
+    assert.equal(Math.floor(lip.row / 4) + 1, set, "Wrong costume at " + seconds);
+    return lip;
+  };
+  await page.keyboard.press("KeyC");
+  await camera.filter({ hasText: "Close" }).waitFor();
+  const note = await checkLip(7.8, 13, 1);
+  assert.ok(note.zoom > 2);
+  await shot("close-1");
+  assert.equal((await checkLip(8.13, 14, 1)).row, note.row, "Lip change must work within a pose");
+  await checkLip(24.6, 0, 1);
+  await checkLip(27.05, 9, 1);
+  await shot("handheld");
+  await checkLip(7.8, 13, 1);
+  await camera.click();
+  await page.waitForFunction(() => window.lastLip.zoom < 1.1);
+  assert.ok(await audio.evaluate((a) => a.paused && Math.abs(a.currentTime - 7.8) < 0.01));
+  await camera.click();
+  await camera.filter({ hasText: "Auto" }).waitFor();
   const pausedAt = await audio.evaluate((a) => a.currentTime);
   for (const muted of [true, false]) {
     await page.keyboard.press("KeyX");
@@ -153,6 +192,20 @@ try {
   await page.getByTestId("tiny-cheer").click();
   await page.getByTestId("tiny-cheer").filter({ hasText: "2" }).waitFor();
   await shot("portrait");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="tiny-live"] audio')?.paused,
+  );
+  await checkLip(49.18, 14, 2);
+  await shot("close-2");
+  await checkLip(49.7, 0, 2);
+  await shot("breath");
+  await checkLip(50.28, 15, 2);
+  await checkLip(50.9, 0, 2);
+  await checkLip(51.41, 14, 2);
+  await page.keyboard.press("Space");
+  await waitForSet(2, 51.41);
+  console.log("PASS: singing, breaths, seek, both costumes and camera changes while paused");
   // preparePage keeps Chromium foregrounded, so simulate a hidden document explicitly.
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, value: true });

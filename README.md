@@ -31,7 +31,7 @@ Open the preview. Press **ENTER MEMPHIS**.
 
 **Mobile:** left stick, camera drag, interact, run, jump, shoot. Landscape preferred. Portrait shows a rotate prompt.
 
-**Tiny Live:** Follow the pink music note on Beale Street to the TINY marquee and press E or tap the prompt. While free-roaming on the street, the pause menu also opens the show. Space plays/pauses, N switches recordings, E cheers, X mutes and Esc returns you to your spot. On a standard controller use X/Square to play, Y/Triangle to switch sets, A/Cross to cheer and B/Circle to leave. Recordings and stage sheets load on entry, not at startup.
+**Tiny Live:** Follow the pink music note on Beale Street to the TINY marquee and press E or tap the prompt. While free-roaming on the street, the pause menu also opens the show. C (or RB/R1) cycles Auto, Close and Stage cameras. Space plays/pauses, N switches recordings, E cheers, X mutes and Esc returns you to your spot. On a standard controller use X/Square to play, Y/Triangle to switch sets, A/Cross to cheer and B/Circle to leave. Recordings and stage sheets load on entry, not at startup.
 
 ## What this is
 

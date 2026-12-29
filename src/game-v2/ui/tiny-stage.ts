@@ -1,4 +1,7 @@
+import mouths from "../assets/tiny-mouth.json";
 import levels from "../assets/tiny-intensity.json";
+
+export type StageView = "Auto" | "Close" | "Stage";
 
 // Seconds in each recording where an extended vocal gesture fits the performance.
 const reaches = [
@@ -12,16 +15,21 @@ export function runStage(
   set: number,
   asset: (name: string) => string,
   cheer: { current: number },
+  camera: { current: StageView },
   ready: (ok: boolean) => void,
 ) {
   const ctx = canvas.getContext("2d")!;
   const less = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const images = ["room", set ? "gray" : "red", "players", "fans", "cheer"].map((name) => {
-    const image = new Image();
-    image.src = asset(name + ".webp");
-    return image;
-  });
-  const [room, tiny, band, crowd, raised] = images;
+  const images = ["room", set ? "gray" : "red", "players", "fans", "cheer", "mouths"].map(
+    (name) => {
+      const image = new Image();
+      image.src = asset(name + ".webp");
+      return image;
+    },
+  );
+  const [room, tiny, band, crowd, raised, face] = images;
+  const cues = mouths[set];
+  let lastView: StageView | null = null;
   let frame = 0,
     disposed = false,
     dirty = true,
@@ -39,6 +47,7 @@ export function runStage(
     y: number,
     h: number,
     skew = 0,
+    shape = 0,
   ) {
     const w = (h * image.width) / image.height;
     ctx.save();
@@ -55,6 +64,24 @@ export function runStage(
       w,
       h,
     );
+    if (image === tiny) {
+      // 4 rows per costume, 16 mouth shapes per pose. Each patch already
+      // accounts for the head tilt, fingers and the rim of the microphone.
+      const px = h / (tiny.height / 2);
+      const cw = face.width / 16,
+        ch = face.height / 8;
+      ctx.drawImage(
+        face,
+        shape * cw,
+        (set * 4 + cell) * ch,
+        cw,
+        ch,
+        -w / 2 + 164 * px,
+        -h + 74 * px,
+        cw * px,
+        ch * px,
+      );
+    }
     ctx.restore();
   }
   function pool(x: number, y: number, w: number, h: number, color: string) {
@@ -72,7 +99,11 @@ export function runStage(
     frame = requestAnimationFrame(draw);
     const t = audio.currentTime;
     const reaction = (now - cheer.current) / 1700;
-    if (!dirty && (now - lastFrame < 32 || (t === lastTime && reaction >= 1 && lastBeat >= 1)))
+    if (
+      !dirty &&
+      lastView === camera.current &&
+      (now - lastFrame < 30 || (t === lastTime && reaction >= 1 && lastBeat >= 1))
+    )
       return;
     if (dirty) {
       const scale = Math.min(
@@ -84,6 +115,7 @@ export function runStage(
       canvas.height = Math.round(canvas.clientHeight * scale);
       dirty = false;
     }
+    lastView = camera.current;
     lastTime = t;
     lastBeat = reaction;
     lastFrame = now;
@@ -96,19 +128,33 @@ export function runStage(
     const motion = less.matches ? 0 : 1;
     const sample = Math.floor(t * 8);
     const level = Number.parseInt(levels[set][sample] || "0", 16) / 15;
-    const active = !audio.ended && t > 0.12;
+    // Use the same playback clock for the face, pose and camera. Short consonant
+    // closures leave the mic up; longer instrumental breaks return to idle.
+    const tick = Math.floor(t * 25);
+    const shape = audio.ended ? 0 : Number.parseInt(cues[tick] ?? "0", 16);
+    const active = !audio.ended && /[^0]/.test(cues.slice(Math.max(0, tick - 9), tick + 10));
     const high = reaches[set].some((cue) => Math.abs(t - cue) < 1.05);
-    const pose = !active || level < 0.14 ? 0 : high ? 3 : Math.floor(beat / 2) % 3 === 1 ? 2 : 1;
+    const pose = !active ? 0 : high ? 3 : Math.floor(beat / 2) % 3 === 1 ? 2 : 1;
     const sway = Math.sin(beat * Math.PI) * motion;
     const energy = motion * level;
     const excited = reaction < 1;
-    const zoom = 1 + motion * (0.015 - 0.015 * Math.cos(t * 0.38));
+    // Ease into the first phrase, then trade the spotlight with the ensemble.
+    const phase = t % 22;
+    const mix = Math.max(0, Math.min(1, (phase - 1.6) / 2.4, (13.6 - phase) / 2.4));
+    const close =
+      lastView === "Close"
+        ? 1
+        : lastView === "Stage" || audio.ended
+          ? 0
+          : motion * mix * mix * (3 - 2 * mix);
+    const zoom = 1 + 1.74 * close + motion * (0.015 - 0.015 * Math.cos(t * 0.38));
+    const focus = 0.5 - 0.093 * close;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.setTransform(size, 0, 0, size, w / 2, (h - size) * 0.34);
-    ctx.translate(0, 0.5);
+    ctx.translate(0, focus);
     ctx.scale(zoom, zoom);
-    ctx.translate(0, -0.5);
+    ctx.translate(0, -focus);
     if (h > size) {
       pool(-0.3, 0, 0.4, 0.42, "#25348199");
       pool(0.3, 0, 0.4, 0.42, "#a01d5299");
@@ -155,6 +201,7 @@ export function runStage(
       0.812,
       0.55 + motion * 0.004 * Math.sin(beat * 2 * Math.PI),
       set ? 0 : sway * 0.016,
+      shape,
     );
     const edge = Math.min(width, 1.72);
     for (const [i, pos] of [-0.39, -0.235, 0.235, 0.39].entries()) {
@@ -168,7 +215,9 @@ export function runStage(
     if (excited) {
       ctx.textAlign = "center";
       ctx.save();
-      ctx.scale(0.001, 0.001);
+      ctx.translate(0, focus);
+      ctx.scale(0.001 / zoom, 0.001 / zoom);
+      ctx.translate(0, -focus * 1000);
       ctx.font = "bold 52px sans-serif";
       ctx.globalAlpha = Math.min(1, (1 - reaction) * 2);
       for (let i = 0; i < 6; i++) {

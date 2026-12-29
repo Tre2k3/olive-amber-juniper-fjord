@@ -8,11 +8,19 @@ const out = (ok, name, d = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${d ? "  — " + d : ""}`);
 };
 const browser = await launchBrowser(true);
-const taken = async (page) =>
-  Number((await page.evaluate(() => document.body.innerText)).match(/(\d+)\s*TAKEN/)?.[1] ?? NaN);
+// simulate() advances gameplay synchronously; React may paint the score later.
+// Check the action against the game counter and require the visible HUD to catch up.
+async function taken(page) {
+  const count = await page.evaluate(() => window.__SACK_V2_INPUT__.ballState().taken);
+  await page
+    .getByTestId("court-score")
+    .filter({ hasText: new RegExp(`\\b${count} TAKEN$`) })
+    .waitFor({ state: "visible", timeout: 15000 });
+  return count;
+}
 async function open(page) {
   await page.goto(`${BASE}/?qa=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  await page.waitForFunction(() => window.__SACK_V2_INPUT__?.simulate, { timeout: 150000 });
+  await page.waitForFunction(() => window.__SACK_V2_INPUT__?.simulate, null, { timeout: 150000 });
   // HUD (and so the on-screen buttons) updates from the render loop, which starts after
   // shaders compile and textures upload: wait until it is running.
   await page.waitForFunction(() => (window.__SACK_LOAD_DIAG__?.().frames ?? 0) > 2, null, {
@@ -165,9 +173,7 @@ const court = (page, x, z) =>
     .catch(() => false);
   out(visible, "touch device: DUNK button appears at the court");
   let t0 = await taken(page);
-  await dunk
-    .click({ timeout: 30000, force: true })
-    .catch((e) => console.log("   click failed", String(e).slice(0, 80)));
+  await dunk.click({ timeout: 30000 });
   await sim(page, 1.5);
   out(
     (await taken(page)) === t0,
@@ -177,9 +183,7 @@ const court = (page, x, z) =>
   await court(page, near.x, near.z);
   await sim(page, 0.4);
   t0 = await taken(page);
-  await dunk
-    .tap({ timeout: 30000, force: true })
-    .catch((e) => console.log("   tap failed", String(e).slice(0, 100)));
+  await dunk.tap({ timeout: 30000 });
   await sim(page, 1.5);
   out(
     (await taken(page)) === t0 + 1,

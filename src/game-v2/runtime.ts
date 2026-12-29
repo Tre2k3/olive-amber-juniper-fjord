@@ -2808,6 +2808,7 @@ export function startSackV2(
             dir: number;
             speed: number;
             phase: number;
+            stopSeconds?: number;
             wait?: number;
             gait?: number;
           }
@@ -2852,7 +2853,7 @@ export function startSackV2(
               route.i += route.dir * 2;
               route.i = Math.max(0, Math.min(route.pts.length - 1, route.i));
             }
-            route.wait = 1.15 + ((ped.id % 5) + 1) * 0.22;
+            route.wait = route.stopSeconds ?? (1.15 + ((ped.id % 5) + 1) * 0.22);
           } else if (dist > 0.02 && next > 0.02) {
             const step = Math.min(dist, next * dt);
             ped.position.x += (dx / dist) * step;
