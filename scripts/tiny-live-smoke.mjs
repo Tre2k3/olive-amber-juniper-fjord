@@ -1,0 +1,196 @@
+// Run against the game preview. CAPTURE_QA=1 also saves the venue and both sets.
+import assert from "node:assert/strict";
+import { closeBrowser, installHardTimeout, launchBrowser, preparePage } from "./smoke-lib.mjs";
+
+process.env.SMOKE_HEADED ??= "0";
+const clearTimeoutGuard = installHardTimeout("Tiny live");
+const browser = await launchBrowser();
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const requests = [];
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/game-v2/tiny/")) requests.push(path);
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400 && res.url().includes("/game-v2/tiny/"))
+      errors.push(`${res.status()} ${res.url()}`);
+  });
+  const shot = async (name) => {
+    if (process.env.CAPTURE_QA === "1")
+      await page.screenshot({
+        path: `/workspace/screenshots/tiny-live/${name}.png`,
+        timeout: 60000,
+      });
+  };
+  const position = () =>
+    page.evaluate(() => {
+      const { place, x, z } = window.__SACK_V2__;
+      return { place, x, z };
+    });
+  const show = page.getByTestId("tiny-live");
+  const audio = show.locator("audio");
+  const waitForSet = async (set, after = 0) => {
+    await page.waitForFunction(
+      ({ file, time }) => {
+        const a = document.querySelector('[data-testid="tiny-live"] audio');
+        return a?.currentSrc.endsWith(file) && !a.paused && !a.error && a.currentTime > time;
+      },
+      { file: `/game-v2/tiny/set-${set}.mp3`, time: after + 0.35 },
+    );
+  };
+  await preparePage(page, { mouseControls: false });
+  // Reproduce a callback queued before the world finished building, even on fast CI.
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((now) => {
+        const firstFrame = window.__SACK_LOAD_DIAG__?.().frames === 0;
+        callback(firstFrame ? now - 1700 : now);
+      });
+  });
+  await page.goto(process.env.GAME_URL || "http://127.0.0.1:8080/", {
+    waitUntil: "domcontentloaded",
+    timeout: 60000,
+  });
+  await page.waitForFunction(
+    () =>
+      window.__SACK_V2_INPUT__?.peds &&
+      document.querySelector('[data-testid="loading-screen"]')?.getAttribute("aria-hidden") ===
+        "true" &&
+      window.__SACK_LOAD_DIAG__?.().frames > 1,
+    null,
+    { timeout: 120000 },
+  );
+  assert.deepEqual(requests, [], "Boot must not download concert assets");
+  const initial = await page.evaluate(() => window.__SACK_V2_INPUT__.renderState());
+  assert.ok(
+    initial.fov >= 35 &&
+      initial.fov < 90 &&
+      initial.playerScreen.headY < initial.playerScreen.feetY,
+    "An early frame timestamp must not invert the camera",
+  );
+  const cast = await page.evaluate(() => window.__SACK_V2_INPUT__.peds().map((p) => p.id));
+  for (const id of ["ped-guitar-patch-man", "ped-turquoise-bomber-woman"])
+    assert.ok(cast.includes(id), `Missing street pedestrian: ${id}`);
+  console.log("PASS: new street characters, no show assets at boot");
+
+  const settle = () =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    });
+  if (process.env.CAPTURE_QA === "1") {
+    for (const id of ["ped-guitar-patch-man", "ped-turquoise-bomber-woman"]) {
+      await page.evaluate((id) => {
+        const api = window.__SACK_V2_INPUT__;
+        const person = api.peds().find((p) => p.id === id);
+        api.setShot({
+          x: person.x - 1.2,
+          z: person.z + 1,
+          yaw: Math.PI,
+          place: "street",
+          night: false,
+          dist: 3.6,
+          height: 1.35,
+          lookY: 1,
+        });
+      }, id);
+      await settle();
+      await shot(id);
+    }
+  }
+  await page.evaluate(() =>
+    window.__SACK_V2_INPUT__.setShot({
+      x: 74.4,
+      z: -59.5,
+      yaw: Math.PI,
+      facing: "back",
+      place: "street",
+      night: true,
+    }),
+  );
+  await page.getByTestId("interaction-prompt").filter({ hasText: /Tiny/i }).waitFor();
+  await settle();
+  await shot("beale");
+  const entrance = await position();
+  await page.keyboard.press("KeyE");
+  await show.waitFor();
+  await waitForSet(1);
+  await page.keyboard.down("KeyW");
+  await waitForSet(1, await audio.evaluate((a) => a.currentTime));
+  await page.keyboard.up("KeyW");
+  assert.deepEqual(await position(), entrance, "Movement leaked into the street during the show");
+  await shot("set-1");
+  await audio.evaluate((a) => {
+    a.currentTime = 9.05;
+  });
+  await waitForSet(1, 9.05);
+  await page.getByTestId("tiny-cheer").click();
+  await page.getByTestId("tiny-cheer").filter({ hasText: "1" }).waitFor();
+  await shot("high-note");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="tiny-live"] audio')?.paused,
+  );
+  const pausedAt = await audio.evaluate((a) => a.currentTime);
+  for (const muted of [true, false]) {
+    await page.keyboard.press("KeyX");
+    await page.waitForFunction(
+      (value) => document.querySelector('[data-testid="tiny-live"] audio')?.muted === value,
+      muted,
+    );
+  }
+  await page.keyboard.press("Space");
+  await waitForSet(1, pausedAt);
+  console.log("PASS: street entry, playback, input isolation, pause, mute and resume");
+
+  await page.getByTestId("tiny-switch").click();
+  await waitForSet(2);
+  await shot("set-2");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("tiny-cheer").click();
+  await page.getByTestId("tiny-cheer").filter({ hasText: "2" }).waitFor();
+  await shot("portrait");
+  // preparePage keeps Chromium foregrounded, so simulate a hidden document explicitly.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="tiny-live"] audio')?.paused,
+  );
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert.ok(await audio.evaluate((a) => a.paused), "Returning to the tab must not autoplay");
+  await page.keyboard.press("Space");
+  await waitForSet(2, await audio.evaluate((a) => a.currentTime));
+  const second = await audio.elementHandle();
+  await page.getByTestId("tiny-exit").click();
+  await show.waitFor({ state: "detached" });
+  await page.waitForFunction((a) => a.paused, second);
+  assert.deepEqual(
+    await position(),
+    entrance,
+    "Leaving the show must preserve the street position",
+  );
+  console.log("PASS: second recording, portrait controls, background pause and exit cleanup");
+
+  await page.keyboard.press("Escape");
+  await page.getByTestId("tiny-open").click();
+  await show.waitFor();
+  await page.keyboard.press("Escape");
+  await show.waitFor({ state: "detached" });
+  await page.getByTestId("pause-menu").waitFor({ state: "hidden" });
+  await page.keyboard.down("KeyW");
+  await page.waitForFunction((z) => Math.abs(window.__SACK_V2__.z - z) > 0.05, entrance.z);
+  await page.keyboard.up("KeyW");
+  assert.deepEqual(errors, []);
+  console.log("PASS: pause-menu entry and Escape back to playable Memphis");
+} finally {
+  await closeBrowser(browser);
+  clearTimeoutGuard();
+}

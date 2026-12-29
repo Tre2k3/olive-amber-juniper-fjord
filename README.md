@@ -20,15 +20,18 @@ Open the preview. Press **ENTER MEMPHIS**.
 | `npm run typecheck` | TypeScript |
 | `npm run lint` | ESLint |
 | `npm run build` | Production build |
-| `node scripts/mission-test.mjs` | Chapter 1 mission flow |
+| `npm run test:mission` | Drop Day mission flow in the current game (preview running) |
 | `node scripts/commerce-smoke.mjs` | BUY IRL / catalog |
 | `node scripts/save-smoke.mjs` | Save versioning / no double rewards |
+| `node scripts/tiny-live-smoke.mjs` | Concert entry, sound, both sets and return to the street (preview running) |
 
 ## Controls
 
 **Desktop:** WASD move · Shift run · Space jump · E interact · Q/R or mouse look · V camera · Esc pause · F / hold shoot on court
 
 **Mobile:** left stick, camera drag, interact, run, jump, shoot. Landscape preferred. Portrait shows a rotate prompt.
+
+**Tiny Live:** Follow the pink music note on Beale Street to the TINY marquee and press E or tap the prompt. While free-roaming on the street, the pause menu also opens the show. Space plays/pauses, N switches recordings, E cheers, X mutes and Esc returns you to your spot. On a standard controller use X/Square to play, Y/Triangle to switch sets, A/Cross to cheer and B/Circle to leave. Recordings and stage sheets load on entry, not at startup.
 
 ## What this is
 

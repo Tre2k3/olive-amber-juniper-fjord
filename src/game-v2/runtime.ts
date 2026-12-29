@@ -30,7 +30,14 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { createRenderQuality } from "./core/render-quality";
-import type { Facing, HudState, Place, Solid, V2Public } from "./core/types";
+import {
+  TINY_VENUE,
+  type Facing,
+  type HudState,
+  type Place,
+  type Solid,
+  type V2Public,
+} from "./core/types";
 import { productionLanes, sampleLane, gapAhead, type Lane } from "./roads/lanes";
 import { BACKUP_KEY, createSaveWriter, loadSave, SAVE_KEY } from "./core/persistence";
 import { pullCamera } from "./core/camera-collision";
@@ -502,6 +509,8 @@ export function startSackV2(
   /** Direction from the pier into open river water (toward the old bobber spot). */
   const PIER_WATER = { x: -0.92, z: -0.4 };
   let paused = false;
+  let storePaused = false;
+  let tinyLive = false;
   /** The HQ counter shop (real 10letters.store catalog). */
   let shopOpen = false;
   const SHOP_COUNTER = { x: -4.9, z: 4.15 };
@@ -933,8 +942,36 @@ export function startSackV2(
     /* fresh slice */
   }
 
+  function canWatchTiny() {
+    return (
+      !storePaused &&
+      !loadBlocked &&
+      place === "street" &&
+      !locked(city) &&
+      !fishingLocks(fishing) &&
+      !shopOpen &&
+      !veli.open &&
+      !foodCourt.open &&
+      !foodReceiver.active &&
+      veli.serving <= 0 &&
+      foodCourt.left <= 0
+    );
+  }
+
+  function atTinyVenue() {
+    // Cover the width of the marquee (including the offset door), but not the road.
+    return canWatchTiny() && player.position.z < -58.1 && near(TINY_VENUE, 3.3);
+  }
+
+  function openTiny() {
+    if (paused ? !canWatchTiny() : !atTinyVenue()) return;
+    tinyLive = true;
+    veliTv.pause();
+    togglePause(true);
+  }
+
   const onKey = (e: KeyboardEvent, down: boolean) => {
-    if (loadBlocked) return; // loading error screen is up
+    if (loadBlocked || tinyLive) return;
     const code = e.code || e.key;
     if (veli.open && e.target instanceof HTMLSelectElement) return;
     if ((veli.open || foodCourt.open || shopOpen) && code !== "KeyE") {
@@ -991,6 +1028,10 @@ export function startSackV2(
     else names.forEach((name) => keys.delete(name));
     // A quick interaction tap may start and end between two rendered frames.
     if (down && (code === "KeyE" || e.key === "e" || e.key === "E")) {
+      if (atTinyVenue()) {
+        openTiny();
+        return;
+      }
       if (place === "street" && near(VELI_ANCHOR, 2) && !veli.open && veli.serving <= 0)
         veliTv.play();
       interactQueued = true;
@@ -999,13 +1040,14 @@ export function startSackV2(
     if (down && (code === "KeyM" || e.key === "m" || e.key === "M")) logOpen = !logOpen;
   };
   function togglePause(next = !paused) {
+    if (!next && (storePaused || tinyLive)) return;
     paused = next;
     if (paused) {
       clearKeys();
       charging = false;
       audio.suspend();
     } else {
-      audio.resume();
+      if (!document.hidden) audio.resume();
       last = performance.now();
     }
     push(hud());
@@ -1016,6 +1058,7 @@ export function startSackV2(
     keys.clear();
     pulses.clear();
     touchX = touchY = 0;
+    padX = padY = 0;
     glideX = glideZ = 0;
     charging = false;
     interactQueued = interactHeld = false;
@@ -1033,16 +1076,29 @@ export function startSackV2(
   };
   window.addEventListener("keydown", kd);
   // Embedded in 10letters.store's /arcade page: listen first, then GG_READY; the store may pause/resume us.
-  storeLink.start({ onPause: () => togglePause(true), onResume: () => togglePause(false) });
+  storeLink.start({
+    onPause: () => {
+      // Unmount the player so the host can silence both audio sources.
+      storePaused = true;
+      tinyLive = false;
+      togglePause(true);
+    },
+    onResume: () => {
+      storePaused = false;
+      togglePause(false);
+    },
+  });
   const wake = () => {
+    if (paused || document.hidden) return;
     audio.unlock();
     audio.setMusicEnabled(true);
   };
   const onWakeKey = (e: KeyboardEvent) => {
+    if (tinyLive) return;
     wake();
     if (e.code === "KeyX") audio.toggleMuted();
   };
-  const onAudioVisibility = () => (document.hidden ? audio.suspend() : audio.resume());
+  const onAudioVisibility = () => (document.hidden || paused ? audio.suspend() : audio.resume());
   window.addEventListener("keydown", onWakeKey);
   window.addEventListener("pointerdown", wake, { passive: true });
   document.addEventListener("visibilitychange", onAudioVisibility);
@@ -1054,6 +1110,7 @@ export function startSackV2(
   let orbitPointer: number | null = null;
   let lastOrbitX = 0;
   const orbitDown = (e: PointerEvent) => {
+    if (tinyLive) return;
     if (orbitPointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
     orbitPointer = e.pointerId;
     lastOrbitX = e.clientX;
@@ -1184,12 +1241,14 @@ export function startSackV2(
     // Error screen up: no simulation or rendering behind it (it covers the game). The
     // first frame is the most expensive work on the thread; running it behind the error
     // made the Reload button unresponsive.
-    if (loadBlocked) return;
+    if (loadBlocked || tinyLive) return;
     framesRun++;
     if (framesRun === 1) startupMark("firstFrame");
-    const rawMs = now - last;
-    const dt = Math.min(0.033, (now - last) / 1000);
-    last = now;
+    // A queued RAF can predate world construction or a resume. A negative step
+    // reverses exponential camera easing and can flip the whole projection.
+    const rawMs = Math.max(0, now - last);
+    const dt = Math.min(0.033, rawMs / 1000);
+    last = Math.max(last, now);
     // Stage 1 of the quality ladder (real GPUs): once resolution has dropped,
     // refresh shadows every other frame — the sun is fixed, so it barely shows.
     if (!quality.cpuRenderer && !qaMode) {
@@ -1447,12 +1506,16 @@ export function startSackV2(
         : null,
       paused,
       muted: audio.muted,
+      tiny: canWatchTiny()
+        ? { open: tinyLive, near: atTinyVenue(), volume: audio.settings.master }
+        : undefined,
       bestBowl: city.bestBowl,
       bestRace: city.bestRace,
     };
   }
 
   function promptFor() {
+    if (atTinyVenue()) return "E  Watch Tiny live on Beale";
     if (veli.open || foodCourt.open || shopOpen) return "";
     if (foodCourt.left > 0) return "Your food is coming from the window.";
     const vendor = nearFoodVendor();
@@ -1646,6 +1709,7 @@ export function startSackV2(
         padPrev = [];
       }
     }
+    if (tinyLive) return; // A gamepad interaction can open the show mid-step.
     const cameraTurn = (keys.has("KeyR") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
     camYaw += cameraTurn * 1.75 * dt;
     if (cameraTurn !== 0) lastOrbitAt = performance.now() / 1000;
@@ -3369,10 +3433,19 @@ export function startSackV2(
     let lookX = Math.sin(camYaw);
     let lookZ = Math.cos(camYaw);
     const talking = place === "hq" && dialogue.startsWith("K Blanco");
+    // As Benji approaches the marquee, bring the lens in off the traffic lane.
+    const venue =
+      place === "street" && camDist === null
+        ? THREE.MathUtils.smoothstep(
+            6 - Math.hypot(player.position.x - TINY_VENUE.x, player.position.z - TINY_VENUE.z),
+            0,
+            4,
+          )
+        : 0;
     const dist =
       camDist ??
-      (talking ? 2.9 : place === "haunt" ? 3.2 : inside ? 3.05 : 5.9) * framing.distanceScale;
-    const height = camHeight ?? (talking ? 1.42 : place === "haunt" ? 1.72 : inside ? 1.5 : 2.55);
+      (talking ? 2.9 : place === "haunt" ? 3.2 : inside ? 3.05 : 5.9 - 2.25 * venue) * framing.distanceScale;
+    const height = camHeight ?? (talking ? 1.42 : place === "haunt" ? 1.72 : inside ? 1.5 : 2.55 - 0.5 * venue);
     const side = talking ? 1.35 : 0;
     let destX = player.position.x - lookX * dist + lookZ * side;
     let destZ = player.position.z - lookZ * dist - lookX * side;
@@ -3465,7 +3538,7 @@ export function startSackV2(
     }
     const lookY =
       player.position.y +
-      (camLookY ?? (talking ? 1.12 : place === "haunt" ? 1.34 : inside ? 1.18 : 1.22));
+      (camLookY ?? (talking ? 1.12 : place === "haunt" ? 1.34 : inside ? 1.18 : 1.22 + 0.33 * venue));
     camera.lookAt(player.position.x + lookX * ahead, lookY, player.position.z + lookZ * ahead);
   }
 
@@ -3860,6 +3933,7 @@ export function startSackV2(
     },
     /** Step the game at a fixed 60 Hz without drawing — deterministic QA on any host. */
     simulate(seconds: number) {
+      if (tinyLive) return;
       renderOff = true;
       const n = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < n; i++) {
@@ -3872,13 +3946,27 @@ export function startSackV2(
       push(hud());
     },
     setStick(x: number, y: number) {
+      if (tinyLive) return;
       touchX = x;
       touchY = y;
     },
     setCharge(next: boolean) {
+      if (tinyLive) return;
       charging = next;
     },
     press(code: string) {
+      if (code === "TinyExit" && tinyLive) {
+        tinyLive = false;
+        clearKeys();
+        padPrev = readPad()?.pressed ?? [];
+        togglePause(false);
+        return;
+      }
+      if (tinyLive && code !== "SoundToggle") return;
+      if (code === "TinyOpen" || (code === "KeyE" && !paused && atTinyVenue())) {
+        openTiny();
+        return;
+      }
       if (code === "ShopClose") {
         shopOpen = false;
         push(hud());
@@ -3972,7 +4060,7 @@ export function startSackV2(
       pulses.set(code, 12);
     },
     toggleNight() {
-      cycleLight();
+      if (!tinyLive) cycleLight();
     },
     setPos(x: number, z: number, yaw?: number) {
       this.setShot({ x, z, yaw });

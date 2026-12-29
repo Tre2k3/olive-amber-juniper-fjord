@@ -1486,6 +1486,27 @@ export function buildSlice(): SliceWorld {
       two.userData.partner = one;
     }
   };
+  // Claim these walkers before the HQ and Beale groups borrow from the shared pool.
+  pace(
+    P.female18,
+    19,
+    -6.35,
+    [
+      { x: 17, z: -6.35 },
+      { x: 30.5, z: -6.35 },
+    ],
+    0.92,
+  );
+  pace(
+    P.male20,
+    61.5,
+    -59.85,
+    [
+      { x: 59.2, z: -59.85 },
+      { x: 67, z: -59.85 },
+    ],
+    0.8,
+  );
   // The HQ line along the velvet rope, east of the door.
   for (const [i, who] of [P.male06, P.female06, P.male04, P.female01, P.male05].entries())
     stand(who, hqX + 3.9 + i * 1.15, frontZ + 2.75);

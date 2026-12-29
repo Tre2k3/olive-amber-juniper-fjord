@@ -1,0 +1,202 @@
+import levels from "../assets/tiny-intensity.json";
+
+// Seconds in each recording where an extended vocal gesture fits the performance.
+const reaches = [
+  [9.9, 36.9, 50.9, 80.1, 95, 119.8],
+  [6, 15.8, 42.5, 62.1, 72.3, 88.9, 97.8, 113.6, 133.6, 150.6, 160.3, 200.9, 209.8],
+];
+
+export function runStage(
+  canvas: HTMLCanvasElement,
+  audio: HTMLAudioElement,
+  set: number,
+  asset: (name: string) => string,
+  cheer: { current: number },
+  ready: (ok: boolean) => void,
+) {
+  const ctx = canvas.getContext("2d")!;
+  const less = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const images = ["room", set ? "gray" : "red", "players", "fans", "cheer"].map((name) => {
+    const image = new Image();
+    image.src = asset(name + ".webp");
+    return image;
+  });
+  const [room, tiny, band, crowd, raised] = images;
+  let frame = 0,
+    disposed = false,
+    dirty = true,
+    lastTime = -1,
+    lastBeat = -1,
+    lastFrame = -100;
+  const resize = new ResizeObserver(() => {
+    dirty = true;
+  });
+  resize.observe(canvas);
+  function sprite(
+    image: HTMLImageElement,
+    cell: number,
+    x: number,
+    y: number,
+    h: number,
+    skew = 0,
+  ) {
+    const w = (h * image.width) / image.height;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.transform(1, 0, skew, 1, 0, 0);
+    ctx.drawImage(
+      image,
+      ((cell % 2) * image.width) / 2,
+      (Math.floor(cell / 2) * image.height) / 2,
+      image.width / 2,
+      image.height / 2,
+      -w / 2,
+      -h,
+      w,
+      h,
+    );
+    ctx.restore();
+  }
+  function pool(x: number, y: number, w: number, h: number, color: string) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(w, h);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, "transparent");
+    ctx.fillStyle = grad;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  function draw(now: number) {
+    frame = requestAnimationFrame(draw);
+    const t = audio.currentTime;
+    const reaction = (now - cheer.current) / 1700;
+    if (!dirty && (now - lastFrame < 32 || (t === lastTime && reaction >= 1 && lastBeat >= 1)))
+      return;
+    if (dirty) {
+      const scale = Math.min(
+        2,
+        window.devicePixelRatio || 1,
+        2000 / Math.max(1, canvas.clientWidth),
+      );
+      canvas.width = Math.round(canvas.clientWidth * scale);
+      canvas.height = Math.round(canvas.clientHeight * scale);
+      dirty = false;
+    }
+    lastTime = t;
+    lastBeat = reaction;
+    lastFrame = now;
+    const w = canvas.width,
+      h = canvas.height;
+    const size = Math.min(h, w * 1.16);
+    if (size <= 0) return;
+    const width = w / size;
+    const beat = t / (set ? 1.1 : 0.94);
+    const motion = less.matches ? 0 : 1;
+    const sample = Math.floor(t * 8);
+    const level = Number.parseInt(levels[set][sample] || "0", 16) / 15;
+    const active = !audio.ended && t > 0.12;
+    const high = reaches[set].some((cue) => Math.abs(t - cue) < 1.05);
+    const pose = !active || level < 0.14 ? 0 : high ? 3 : Math.floor(beat / 2) % 3 === 1 ? 2 : 1;
+    const sway = Math.sin(beat * Math.PI) * motion;
+    const energy = motion * level;
+    const excited = reaction < 1;
+    const zoom = 1 + motion * (0.015 - 0.015 * Math.cos(t * 0.38));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(size, 0, 0, size, w / 2, (h - size) * 0.34);
+    ctx.translate(0, 0.5);
+    ctx.scale(zoom, zoom);
+    ctx.translate(0, -0.5);
+    if (h > size) {
+      pool(-0.3, 0, 0.4, 0.42, "#25348199");
+      pool(0.3, 0, 0.4, 0.42, "#a01d5299");
+    }
+    ctx.drawImage(room, -0.89, 0, 1.78, 1);
+    if (h > size) {
+      // Continue the boards into the pit on tall phones, tapering into house shadows.
+      const floor = Math.floor(room.height * 0.75);
+      ctx.drawImage(room, 0, floor, room.width, room.height - floor, -0.89, 0.75, 1.78, 0.64);
+      const shade = ctx.createLinearGradient(0, 0.77, 0, 1.36);
+      shade.addColorStop(0, "transparent");
+      shade.addColorStop(1, "#080719");
+      ctx.fillStyle = shade;
+      ctx.fillRect(-0.89, 0.77, 1.78, 1);
+    }
+    // Move the ensemble inward on portrait screens; never crop a performer out.
+    const wing = Math.min(0.36, width * 0.328);
+    const small = Math.min(1, width / 0.99);
+    for (const side of [-1, 1]) {
+      const tint = side === -1 ? "96,103,255" : "255,77,140";
+      const x = side * wing;
+      const light = ctx.createLinearGradient(0, 0.1, 0, 0.76);
+      light.addColorStop(0, "rgba(" + tint + ",.02)");
+      light.addColorStop(1, "rgba(" + tint + "," + (0.1 + energy * 0.15) + ")");
+      ctx.fillStyle = light;
+      ctx.beginPath();
+      ctx.moveTo(side * 0.45, 0.1);
+      ctx.lineTo(x + 0.14 + 0.04 * sway, 0.725);
+      ctx.lineTo(x - 0.14 + 0.04 * sway, 0.725);
+      ctx.closePath();
+      ctx.fill();
+      pool(x, 0.719, 0.23, 0.056, "rgba(" + tint + ",.45)");
+      pool(x, 0.725, 0.155, 0.025, "#050419ee");
+    }
+    sprite(band, Math.floor(beat) % 2, -wing, 0.739, 0.374 * small, 0.011 * sway);
+    sprite(band, 2 + (Math.floor(beat + 0.42) % 2), wing, 0.742, 0.455 * small, -0.018 * sway);
+    pool(0, 0.805, 0.31, 0.079, excited ? "#f97192d0" : "#ff99667a");
+    pool(0, 0.805, 0.16, 0.026, "#09041bfa");
+    // Keep the stand and shoes planted. Only the handheld set leans laterally.
+    sprite(
+      tiny,
+      pose,
+      set ? 0.012 : 0,
+      0.812,
+      0.55 + motion * 0.004 * Math.sin(beat * 2 * Math.PI),
+      set ? 0 : sway * 0.016,
+    );
+    const edge = Math.min(width, 1.72);
+    for (const [i, pos] of [-0.39, -0.235, 0.235, 0.39].entries()) {
+      const up = excited || (active && (high || (Math.floor(beat / 3) + i) % 5 === 0));
+      const height = Math.min(0.7, width * 0.51);
+      const bob = motion * Math.sin(beat * Math.PI * 2 + i * 1.8) * (up ? 0.017 : 0.008);
+      const feet = (i === 1 || i === 2 ? (width > 1.27 ? 0.745 : 0.814) : 0.72) + height;
+      if (h > size) pool(pos * edge, feet, 0.105, 0.023, "#030013f0");
+      sprite(up ? raised : crowd, i, pos * edge, feet, height - bob, sway * 0.028);
+    }
+    if (excited) {
+      ctx.textAlign = "center";
+      ctx.save();
+      ctx.scale(0.001, 0.001);
+      ctx.font = "bold 52px sans-serif";
+      ctx.globalAlpha = Math.min(1, (1 - reaction) * 2);
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = ["#ff5f88", "#ffc077", "#67e5ff"][i % 3];
+        ctx.fillText(
+          "♥",
+          (i % 2 ? -1 : 1) *
+            edge *
+            (0.2 + 0.072 * Math.floor(i / 2) + motion * 0.02 * Math.sin(reaction * 8 + i)) *
+            1000,
+          775 - (i % 3) * 48 - reaction * motion * 340,
+        );
+      }
+      ctx.restore();
+    }
+  }
+  Promise.all(images.map((img) => img.decode()))
+    .then(() => {
+      if (disposed) return;
+      ready(true);
+      frame = requestAnimationFrame(draw);
+    })
+    .catch(() => {
+      if (!disposed) ready(false);
+    });
+  return () => {
+    disposed = true;
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+  };
+}
