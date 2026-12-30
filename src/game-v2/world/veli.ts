@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { detailFoodTruck } from "./truck-detail";
-export const VELI_ANCHOR = { x: 62, z: 22.4 };
+import { animateCounter, VELI_ANCHOR, takeoutBox } from "./counter-animation";
+export { VELI_ANCHOR };
 const root = "/game-v2/vendors/veli/";
 export function buildVeliTruck(parent: THREE.Object3D) {
-  const group = new THREE.Group(); group.name = "velis-wings-truck"; group.position.set(62,0,27.2); parent.add(group);
+  const group = new THREE.Group(); group.name = "velis-wings-truck"; group.position.set(VELI_ANCHOR.x,0,27.2); parent.add(group);
   const cream = new THREE.MeshStandardMaterial({ color: 0xf4ecd9, roughness:.62 });
   const gold = new THREE.MeshStandardMaterial({ color:0xc89a40, roughness:.35,metalness:.65 });
   const dark = new THREE.MeshStandardMaterial({ color:0x23282a,roughness:.8 });
@@ -49,23 +50,12 @@ export function buildVeliTruck(parent: THREE.Object3D) {
   const vendor=new THREE.Mesh(new THREE.PlaneGeometry(512*1.9/460,512*1.9/460),mat);
   vendor.name="yungveli";vendor.rotation.y=Math.PI;vendor.position.set(0,.8+(487-256)*1.9/460,-2.46);group.add(vendor);
   const handoff=new THREE.Group();handoff.name="veli-customer-box";group.add(handoff);handoff.visible=false;
-  const food=new THREE.Mesh(new THREE.BoxGeometry(.33,.12,.23),new THREE.MeshBasicMaterial({color:0xeae5dd,toneMapped:false}));handoff.add(food);
+  takeoutBox(handoff, .33, .23);
   const lid=new THREE.Mesh(new THREE.BoxGeometry(.35,.025,.25),new THREE.MeshBasicMaterial({color:0xd9ba69,toneMapped:false}));lid.position.y=.072;handoff.add(lid);
   group.userData.vendor=vendor;group.userData.textures=textures;group.userData.frame=0;
   detailFoodTruck(group,3.1,0xc89a40);
   return group;
 }
 export function animateVeliTruck(group:THREE.Group, serving:number, customer:THREE.Vector3) {
-  const vendor=group.userData.vendor as THREE.Mesh;
-  const textures=group.userData.textures as THREE.Texture[];
-  const elapsed=4-serving;
-  const frame=serving<=0?0:elapsed<.8?1:elapsed<1.65?2:elapsed<2.3?3:4;
-  (vendor.material as THREE.MeshBasicMaterial).map=textures[frame]!;
-  group.userData.frame=frame;
-  const parcel=group.getObjectByName("veli-customer-box")!;
-  parcel.visible=serving>0&&elapsed>=2.3&&elapsed<3.65;
-  if(parcel.visible) {
-    const p=Math.min(1,(elapsed-2.3)/.75);
-    parcel.position.set(THREE.MathUtils.lerp(0,customer.x-62,p),THREE.MathUtils.lerp(1.9,customer.y+.74,p),THREE.MathUtils.lerp(-2.46,customer.z-27.2,p));
-  }
+  animateCounter(group, "veli", serving, customer);
 }

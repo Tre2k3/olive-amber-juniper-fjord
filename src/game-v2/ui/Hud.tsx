@@ -68,6 +68,7 @@ export function Hud({
   return (
     <div
       className="memphis-hud pointer-events-none absolute inset-0 text-[#f4efe4]"
+      data-counter={state.veli?.near || state.foodCourt?.near || undefined}
       style={{ fontFamily: "DM Sans, sans-serif" }}
     >
       {state.veli?.open && <VeliMenu action={action} />}
@@ -129,7 +130,7 @@ export function Hud({
         </div>
         <Mini state={state} />
       </div>
-      {!state.veli?.near && !state.foodCourt?.near && state.activity !== "race" && (
+      {!state.veli?.near && !state.foodCourt?.near && !state.bowl && state.activity !== "race" && (
         <Objective state={state} />
       )}
       {state.activity === "race" && (
@@ -196,7 +197,9 @@ export function Hud({
           data-testid="interaction-prompt"
           className={`absolute left-3 right-3 top-[12.5rem] rounded-full border border-[#e0b33a] bg-[#0d0d0df2] px-4 py-2 text-center text-sm sm:right-auto ${state.basketball ? "sm:top-32 sm:left-3 sm:translate-x-0" : "sm:bottom-8 sm:top-auto sm:left-1/2 sm:-translate-x-1/2"}`}
         >
-          <PromptLabel text={state.prompt} pad={state.gamepad} />
+          {state.bowl && touchUi && state.prompt.includes("A/D aim") ?
+            "Stick to aim · Hold ROLL, release on the swing · E exits" :
+            <PromptLabel text={state.prompt} pad={state.gamepad} />}
         </div>
       )}
       {state.place === "court" && (
@@ -243,7 +246,7 @@ export function Hud({
             <Stick />
           </div>
           <div className="hud-buttons pointer-events-auto absolute bottom-4 right-4 flex flex-col gap-2 sm:hidden">
-            <Round label="N" onPointerDown={night} />
+            {!state.bowl && <Round label="N" onPointerDown={night} />}
             <Round label="E" onPointerDown={() => action("KeyE")} />
             {state.place === "court" && !state.basketball && (
               <>

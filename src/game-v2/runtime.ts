@@ -67,6 +67,8 @@ import {
 import { createCourtAnimation } from "./world/kits/court-animation";
 import { createCourtUniforms, COURT_KITS, COURT_KIT_NAMES } from "./world/kits/court-uniforms";
 import { animateNets, exciteNet } from "./world/kits/hoop";
+import { buildLunch } from "./world/lunch";
+import { buildVenueLife } from "./world/venue-life";
 import { buildSlice, carBody, spawnCourtActor, type SliceWorld } from "./world/slice";
 import { presentVehicles } from "./world/kits/vehicles";
 import { faceFoliage } from "./world/kits/trees";
@@ -320,6 +322,7 @@ export function startSackV2(
   activeStop?.();
   startupMark("buildWorld:start");
   const world = buildSlice();
+  const venueLife = buildVenueLife(world);
   startupMark("buildWorld:end");
   // Static batching: never-moving meshes merged per material per 40 m cell
   // (~8,400 meshes / draw calls was the main cause of the sluggish feel).
@@ -332,6 +335,7 @@ export function startSackV2(
   const veliTv = createVendorTv(veliTruck);
   const foodTrucks = buildFoodCourt(world.exterior);
   const foodCourt = freshFoodCourt();
+  const lunch = buildLunch(world, { veli: veliTruck, ...foodTrucks });
   let raceOverview = false;
   let lastBowlRack = 0;
   const renderer = new THREE.WebGLRenderer({
@@ -1262,19 +1266,11 @@ export function startSackV2(
 
     const { hold, interactEdge } = pollInput();
     if (veli.serving > 0) veli.serving = Math.max(0, veli.serving - dt);
-    animateVeliTruck(veliTruck, veli.serving, player.position);
     if (place !== "street" || !near(VELI_ANCHOR, 8)) veliTv.pause();
     if (foodCourt.left > 0) {
       foodCourt.left = Math.max(0, foodCourt.left - dt);
       if (foodCourt.left === 0) foodCourt.serving = null;
     }
-    animateFoodCourt(
-      foodTrucks,
-      foodCourt.serving,
-      foodCourt.left,
-      player.position,
-      foodCourt.activeBrother,
-    );
     const serving = veli.serving > 0 ? veli.serving : foodCourt.left;
     const vendor =
       veli.serving > 0 ? veliTruck : foodCourt.serving ? foodTrucks[foodCourt.serving] : null;
@@ -2009,9 +2005,24 @@ export function startSackV2(
     updateBall(dt, hold, interact);
     updateTraffic(dt);
     updatePeds(dt);
+    venueLife.update(dt, player.position);
     placeCamera(dt);
     // Update on both sides of the court fence to clear the previous street caption.
     world.benchChat(dt, player.position, camera, cityClock.lighting);
+    // Present each counter once per simulation step, even during fixed-step capture.
+    animateVeliTruck(veliTruck, veli.serving, player.position);
+    animateFoodCourt(
+      foodTrucks,
+      foodCourt.serving,
+      foodCourt.left,
+      player.position,
+      foodCourt.activeBrother,
+    );
+    const finishing = foodReceiver.active
+      ? foodReceiver.x === VELI_ANCHOR.x ? "veli" : "brothers"
+      : null;
+    const reserved = veli.open || veli.serving > 0 ? "veli" : foodCourt.open ?? foodCourt.serving ?? finishing;
+    lunch.update(dt, player.position, camera, reserved, place === "street");
     faceAvatar(dt);
     foodReceiver.update(camera);
     if (foodReceiver.active) avatar.visible = false;
@@ -2503,13 +2514,20 @@ export function startSackV2(
         pin.position.y += (0.24 - pin.position.y) * (1 - Math.exp(-9 * dt));
       }
     const bowl = city.bowl;
+    venueLife.frameLane(Boolean(bowl));
     if (!bowl) {
       bowlBall.visible = false;
       return;
     }
+    carried.visible = false;
     const laneX = 92;
     const startZ = -18.15;
     const roll = bowl.roll;
+    const p = bowl.phase === "aim" ? 0 :
+      bowl.phase === "approach" ? Math.min(1, roll.approach / 0.78) : 1;
+    player.position.set(laneX + roll.aim * 0.46 - 0.26, 0.15, startZ + 1.08 * (1 - p));
+    stepSpeed = bowl.phase === "approach" ? 1.24 : 0;
+    stepPhase = p * 1.65;
     bowlBall.visible = true;
     if (bowl.phase === "finished") {
       bowlBall.visible = false;
@@ -2520,16 +2538,12 @@ export function startSackV2(
     if (bowl.phase === "aim" || bowl.phase === "approach") {
       // Four-step approach: Benji walks from the dots to the foul line while
       // the ball swings back and comes through at the release point.
-      const p = bowl.phase === "approach" ? Math.min(1, roll.approach) : 0;
-      player.position.z = startZ + 1.7 * (1 - p);
-      player.position.x = laneX + roll.aim * 0.46;
-      const swing =
-        bowl.phase === "approach" ? Math.sin(Math.min(1, roll.approach / 0.78) * Math.PI) : 0;
+      const swing = Math.sin(p * Math.PI);
       // Swing goes back (+z, toward the bowler's rear) then forward past the knee.
       bowlBall.position.set(
-        player.position.x + 0.32,
-        player.position.y + 0.74 - swing * 0.46,
-        player.position.z + swing * 0.55 - (p > 0.78 ? (p - 0.78) * 2.2 : 0),
+        player.position.x + 0.26,
+        player.position.y + 0.77 - p ** 3 * 0.64,
+        player.position.z + swing * 0.28,
       );
       bowlBall.rotation.set(0, 0, 0);
       return;
@@ -2537,7 +2551,7 @@ export function startSackV2(
     const b = roll.ball;
     if (!b) return;
     const loftY = roll.loft > 0 ? Math.max(0, roll.loft * 0.3 * (1 - b.s / 1.2)) : 0;
-    bowlBall.position.set(laneX + b.u, 0.11 + loftY, startZ - b.s);
+    bowlBall.position.set(laneX + b.u, 0.28 + loftY, startZ - b.s);
     bowlBall.rotation.x -= dt * (b.vs * 9);
     bowlBall.rotation.y = b.vu * 0.3;
   }
@@ -3398,16 +3412,16 @@ export function startSackV2(
     if (city.bowl) {
       const bowl = city.bowl;
       avatar.visible = true;
-      player.position.set(92, 0, -17.6);
-      const roll =
-        bowl.phase === "aim" ? 0 : bowl.phase === "roll" ? 1 - Math.max(0, bowl.left) / 1.65 : 1;
-      const follow = 1 - Math.exp(-5 * dt);
-      const distanceScale = cameraFraming(camera.aspect, 54, false).distanceScale;
-      const destination = new THREE.Vector3(92.8, 2.7, -17.6 + 4.2 * distanceScale - roll * 7);
-      camera.position.lerp(destination, follow);
-      camera.fov += (54 - camera.fov) * follow;
+      const roll = THREE.MathUtils.smoothstep(bowl.roll.ball?.s ?? 0, 0, 11);
+      const follow = 1 - Math.exp(-7 * dt);
+      const destination = new THREE.Vector3(91.7 + roll * 0.7, 2.55, -13.1 - roll * 8);
+      if (camera.position.z > -12.9 || Math.abs(camera.position.x - 92) > 2)
+        camera.position.copy(destination);
+      else camera.position.lerp(destination, follow);
+      // Follow the ball itself rather than the between-throws countdown.
+      camera.fov += (cameraFraming(camera.aspect, 56, true).fov - camera.fov) * follow;
       camera.updateProjectionMatrix();
-      camera.lookAt(92 + bowl.aim * 0.5, 0.9 - roll * 0.35, -19.1 - roll * 6);
+      camera.lookAt(92 + bowl.aim * 0.4, 0.82 - roll * 0.35, -18.8 - roll * 10);
       return;
     }
     avatar.visible = true;
@@ -4391,6 +4405,8 @@ export function startSackV2(
       };
     },
     routines: cityClock.snapshot,
+    lunch: lunch.state,
+    venueLife: () => venueLife.state(),
     benchLine() {
       return world.benchChat.line();
     },

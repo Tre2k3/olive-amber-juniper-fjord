@@ -123,7 +123,7 @@ function setTable(street: THREE.Group, x: number) {
 }
 
 // One balloon for the current speaker; only repaint on a change of turns.
-function speechBalloon() {
+export function speechBalloon() {
   const canvas = document.createElement("canvas");
   canvas.width = 480;
   canvas.height = 180;
@@ -170,6 +170,28 @@ function speechBalloon() {
     say,
     line: () => (sprite.visible ? line.replace("|", " ") : ""),
   };
+}
+
+export function positionSpeech(
+  balloon: ReturnType<typeof speechBalloon>,
+  camera: THREE.PerspectiveCamera,
+  distance: number,
+) {
+  const { sprite, view } = balloon;
+  // Project the speaker into the current camera. Keep the entire reply inside
+  // narrow phone views, but don't pin a caption to an off-screen conversation.
+  camera.updateMatrixWorld();
+  view.copy(sprite.position).applyMatrix4(camera.matrixWorldInverse);
+  const halfView = -view.z / camera.projectionMatrix.elements[0]!;
+  if (halfView <= 0 || Math.abs(view.x) > halfView * 1.25) {
+    sprite.visible = false;
+    return;
+  }
+  const width = Math.min(halfView * 1.45, THREE.MathUtils.clamp(distance * 0.37, 1.35, 2.9));
+  const limit = halfView * 0.94 - width / 2;
+  view.x = THREE.MathUtils.clamp(view.x, -limit, limit);
+  sprite.position.copy(view.applyMatrix4(camera.matrixWorld));
+  sprite.scale.set(width, width * 0.375, 1);
 }
 
 function seatPerson(index: number, material: THREE.MeshBasicMaterial, parent: THREE.Group) {
@@ -279,25 +301,9 @@ function buildPair(
     if (!nearby || beat >= 3.1) return;
     balloon.sprite.visible = true;
     balloon.say(opener && turn < 2 ? opener[period][turn] : exchange[turn - (opener ? 2 : 0)]);
-    const { sprite, view } = balloon;
+    const { sprite } = balloon;
     sprite.position.set(x + facing * (speaker ? 0.47 : -0.47), y + 1.79, z + facing * 0.22);
-    // Project the speaker into the current camera. Keep the entire reply inside
-    // narrow phone views, but don't pin a caption to an off-screen conversation.
-    camera.updateMatrixWorld();
-    view.copy(sprite.position).applyMatrix4(camera.matrixWorldInverse);
-    const halfView = -view.z / camera.projectionMatrix.elements[0]!;
-    if (halfView <= 0 || Math.abs(view.x) > halfView * 1.25) {
-      sprite.visible = false;
-      return;
-    }
-    const width = Math.min(
-      halfView * 1.45,
-      THREE.MathUtils.clamp(Math.hypot(dx, dz) * 0.37, 1.35, 2.9),
-    );
-    const limit = halfView * 0.94 - width / 2;
-    view.x = THREE.MathUtils.clamp(view.x, -limit, limit);
-    sprite.position.copy(view.applyMatrix4(camera.matrixWorld));
-    sprite.scale.set(width, width * 0.375, 1);
+    positionSpeech(balloon, camera, Math.hypot(dx, dz));
   };
 }
 
@@ -320,5 +326,10 @@ export function buildBenchChat(
     for (const pair of pairs) pair(dt, player, camera, now);
   }
 
-  return Object.assign(update, { line: balloon.line });
+  return Object.assign(update, {
+    line: balloon.line,
+    silence: () => {
+      balloon.sprite.visible = false;
+    },
+  });
 }

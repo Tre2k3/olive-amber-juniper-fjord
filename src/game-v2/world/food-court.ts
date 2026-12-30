@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { detailFoodTruck } from "./truck-detail";
 import { FOOD_VENDORS, type FoodVendor } from "../play/food-court";
+import { animateCounter, cookCutout, neighborWindowX, takeoutBox } from "./counter-animation";
 
 export function buildFoodCourt(parent: THREE.Object3D) {
   const loader = new THREE.TextureLoader();
@@ -48,17 +49,17 @@ export function buildFoodCourt(parent: THREE.Object3D) {
       });
       textures.push(maps);const image=maps[0];
       const actor = new THREE.Mesh(new THREE.PlaneGeometry(512*1.9/460,512*1.9/460),new THREE.MeshBasicMaterial({map:image,transparent:true,alphaTest:.25,toneMapped:false}));
-      actor.rotation.y=Math.PI;actor.position.set(i===0?.67:-.67,.8+(487-256)*1.9/460,-2.42);
+      actor.rotation.y=Math.PI;actor.position.set(neighborWindowX(id,i)-spec.x,.8+(487-256)*1.9/460,-2.42);
       actor.name=`brother-wingz-${i+1}`;group.add(actor);vendors.push(actor);
     }
     // 901 Catch Kitchen: the fish cook at the window, framed exactly like the brothers.
     if (id === "catch901") {
       const tex=loader.load("/game-v2/vendors/food-court/catch-vendor.png");tex.colorSpace=THREE.SRGBColorSpace;
-      const actor=new THREE.Mesh(new THREE.PlaneGeometry(512*1.9/460,512*1.9/460),new THREE.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.25,toneMapped:false}));
+      const actor=new THREE.Mesh(cookCutout(),new THREE.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.25,toneMapped:false}));
       actor.rotation.y=Math.PI;actor.position.set(0,.8+(487-256)*1.9/460,-2.42);actor.name="catch901-vendor";group.add(actor);vendors.push(actor);
     }
     const tray=new THREE.Group();tray.name=`${id}-order-tray`;tray.visible=false;group.add(tray);
-    const parcel=new THREE.Mesh(new THREE.BoxGeometry(.35,.12,.25),new THREE.MeshBasicMaterial({color:0xeae5dd,toneMapped:false}));tray.add(parcel);
+    takeoutBox(tray, .35, .25);
     const lid=new THREE.Mesh(new THREE.BoxGeometry(.37,.02,.27),new THREE.MeshBasicMaterial({color:0xeae5dd,toneMapped:false}));lid.position.y=.07;tray.add(lid);
     if(id === "brothers") {
       const stripe=new THREE.Mesh(new THREE.BoxGeometry(.24,.006,.15),new THREE.MeshBasicMaterial({color:0xe62f2f,toneMapped:false}));stripe.position.y=.083;tray.add(stripe);
@@ -70,34 +71,6 @@ export function buildFoodCourt(parent: THREE.Object3D) {
 }
 export function animateFoodCourt(trucks:Record<FoodVendor,THREE.Group>, serving:FoodVendor|null,left:number,customer:THREE.Vector3,activeBrother:number) {
   for(const id of ["brothers","catch901"] as const) {
-    const truck=trucks[id],tray=truck.getObjectByName(`${id}-order-tray`)!;
-    const progress=4-left;
-    const isServing=serving===id&&left>0;
-    const frame=!isServing?0:progress<.8?1:progress<1.65?2:progress<2.3?3:4;
-    if(id === "brothers") {
-      const vendors=truck.userData.vendors as THREE.Mesh[];
-      const textures=truck.userData.textures as THREE.Texture[][];
-      const frames=vendors.map((actor,i)=>{
-        const current=i===activeBrother?frame:0;
-        (actor.material as THREE.MeshBasicMaterial).map=textures[i]![current]!;return current;
-      });
-      truck.userData.frames=frames;
-    }
-    if(id === "catch901") {
-      // A gentle sway while she plates your order; still otherwise.
-      const cook=(truck.userData.vendors as THREE.Mesh[])[0];
-      if(cook) cook.position.y=.8+(487-256)*1.9/460+(isServing?Math.sin(progress*7)*.025:0);
-    }
-    // The carton exists in the held artwork until the empty-hand retract key.
-    // Only then transfer the matching 3D carton; never draw two food boxes.
-    const handoffStart=id === "brothers"?2.3:.7;
-    tray.visible=isServing&&progress>=handoffStart&&progress<3.65;
-    if(tray.visible) {
-      const linear=THREE.MathUtils.clamp((progress-handoffStart)/.8,0,1);
-      const p=linear*linear*(3-2*linear);
-      const handX=id === "brothers"?(truck.userData.vendors as THREE.Mesh[])[activeBrother]!.position.x:0;
-      tray.position.set(THREE.MathUtils.lerp(handX,customer.x-truck.position.x,p),
-        THREE.MathUtils.lerp(1.86,customer.y+1.06,p),THREE.MathUtils.lerp(-2.42,customer.z-truck.position.z+.25,p));
-    }
+    animateCounter(trucks[id], id, serving === id ? left : 0, customer, activeBrother);
   }
 }

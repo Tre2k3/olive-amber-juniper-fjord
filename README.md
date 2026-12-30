@@ -26,6 +26,8 @@ Open the preview. Press **ENTER MEMPHIS**.
 | `node scripts/tiny-live-smoke.mjs` | Concert entry, sound, both sets and return to the street (preview running) |
 | `node scripts/street-life-smoke.mjs` | Bench dialogue, the Beale crowd and riverfront clearance (preview running) |
 | `node scripts/daily-life-smoke.mjs` | Check the 12 routines, time skips, meetup, dynamic dialogue and court captions in the preview |
+| `node scripts/lunch-smoke.mjs` | Follow orders at all three counters, interrupt the queue, eat together and return (preview running) |
+| `node scripts/venue-life-smoke.mjs` | Watch the two lane 2 regulars alternate throws without affecting the player (preview running) |
 | `node scripts/stride-test.mjs` | Directional walk cycles and planted shoes across the street cast |
 
 ## Controls
@@ -35,6 +37,8 @@ Open the preview. Press **ENTER MEMPHIS**.
 **Mobile:** left stick, camera drag, interact, run, jump, shoot. Landscape preferred. Portrait shows a rotate prompt.
 
 **Tiny Live:** Follow the pink music note on Beale Street to the TINY marquee and press E or tap the prompt. While free-roaming on the street, the pause menu also opens the show. C (or RB/R1) cycles Auto, Close and Stage cameras. Space plays/pauses, N switches recordings, E cheers, X mutes and Esc returns you to your spot. On a standard controller use X/Square to play, Y/Triangle to switch sets, A/Cross to cheer and B/Circle to leave. Recordings and stage sheets load on entry, not at startup.
+
+**901 Eats and 901 Bowl:** Watch Reese, Jada, Duke and Kim order at the trucks. Walk over to their picnic tables to catch the conversation. Press E at a window to place your own order; the line waits and resumes. At 901 Bowl, two locals take turns on lane 2. Their throws and scores are independent of yours.
 
 **Street life:** Walk up to the bench between 2416 and 2420, the 901 Court fence, JUKE on Beale or the picnic table at the food trucks. Stay to hear both sides. Twelve walkers have morning, afternoon, sunset and night routines. Press E near one to talk. Time advances while you explore outdoors; N skips to the next period. At sunset, watch Elle and Shay meet outside HQ.
 

@@ -49,3 +49,36 @@
   .memphis-hud:has(.hud-dialogue) [data-testid="interaction-prompt"]:not(button) { display: none; }
   .memphis-hud .hud-court-controls { left: 138px; right: 76px; bottom: 8px; justify-content: center; }
 }
+
+/* Keep the center free for the vendor, customer and handoff on phones. */
+@media (max-width: 639px) {
+  .memphis-hud [data-testid="veli-tv-controls"] {
+    top: 80px; padding: 0 4px; max-width: calc(100% - 100px);
+  }
+  .memphis-hud [data-testid="veli-tv-controls"] > p:first-child { display: none; }
+  .memphis-hud:has([data-testid="veli-tv-controls"]) .hud-objective { display: none; }
+  .memphis-hud[data-counter] [data-testid="interaction-prompt"] {
+    top: 132px; padding: 5px 8px; font-size: 12px;
+  }
+}
+
+/* Leave the lane visible between the score strip and the controls. */
+.memphis-hud:has([data-testid="bowl-board"]) {
+  .hud-wallet, .hud-minimap, .hud-keys { display: none; }
+  [data-testid="bowl-board"] { top: 8px; width: min(95%, 560px); }
+  [data-testid="bowl-board"] > div { flex: 1; min-width: 0; }
+  [data-testid="bowl-board"] > div:last-child { flex: none; margin-left: 3px; padding-left: 4px; }
+  [aria-label="Pause"] { top: 77px; }
+  [data-testid="interaction-prompt"] { top: auto; bottom: 14px; font-size: 12px; }
+}
+@media (max-width: 639px), (pointer: coarse) and (orientation: portrait) {
+  .memphis-hud:has([data-testid="bowl-board"]) [data-testid="interaction-prompt"] {
+    bottom: auto; top: 76px; left: 10px; right: 84px; padding: 5px 12px;
+    transform: none; border-radius: 12px;
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) {
+  .memphis-hud:has([data-testid="bowl-board"]) [data-testid="interaction-prompt"] {
+    max-width: 56vw;
+  }
+}
