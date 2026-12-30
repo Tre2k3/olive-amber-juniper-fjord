@@ -13,6 +13,7 @@ const EMPTY: HudState = {
   charge: 0,
   night: false,
   golden: false,
+  minute: 855,
   made: 0,
   taken: 0,
   dialogue: "",

@@ -32,6 +32,8 @@ export type HudState = {
   charge: number;
   night: boolean;
   golden: boolean;
+  minute: number;
+  localPortrait?: string;
   made: number;
   taken: number;
   activity?: "race" | "bowl" | "fish";
@@ -77,4 +79,3 @@ export type V2Public = {
   /** Standing view, or `${facing}-walk` while a stride sheet is showing. */
   pose: string;
 };
-

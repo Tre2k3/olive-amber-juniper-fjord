@@ -8,3 +8,44 @@
   .memphis-hud [data-testid="interaction-prompt"] { top: 6.5rem; }
   .memphis-hud [data-testid="court-score"] { top: 9.25rem; }
 }
+
+/* Keep the clock and Respect visible when the mission wraps onto two lines. */
+@media (max-width: 639px) {
+  .memphis-hud .hud-wallet { max-width: none; gap: 4px; }
+  .memphis-hud .hud-chip { padding: 3px 7px; }
+  .memphis-hud .hud-chip > :last-child { font-size: 14px; }
+  .memphis-hud .hud-wallet > :nth-child(2) { white-space: nowrap; font-size: 10px; gap: 4px; padding: 3px 7px; }
+  .memphis-hud .hud-objective { left: 12px; top: 86px; width: calc(100% - 98px); padding: 5px 8px; }
+  .memphis-hud .hud-objective > :first-child { display: none; }
+  .memphis-hud .hud-objective > :nth-child(2) { margin: 0; font-size: 12px; }
+  .memphis-hud button[aria-label="Pause"] { top: 86px; min-height: 40px; }
+  .memphis-hud .hud-wallet > :nth-child(3) { position: absolute; top: 0; left: calc(100% + 4px); }
+}
+@media (max-width: 639px) and (max-height: 700px) {
+  .memphis-hud .hud-objective { display: none; }
+  .memphis-hud button[aria-label="Pause"] { top: 10px; }
+}
+/* Landscape phones still need the time, talk and movement controls. */
+@media (min-width: 640px) and (pointer: coarse) {
+  .memphis-hud .hud-stick { display: block; }
+  .memphis-hud .hud-buttons { display: flex; }
+  .memphis-hud .hud-keys { display: none; }
+  .memphis-hud .hud-minimap { bottom: 9rem; width: 118px; }
+}
+@media (min-width: 640px) and (max-height: 560px) and (pointer: coarse) {
+  .memphis-hud .hud-wallet { gap: 4px; }
+  .memphis-hud .hud-chip { padding: 3px 7px; }
+  .memphis-hud .hud-chip > :last-child { font-size: 14px; }
+  .memphis-hud .hud-minimap { width: 100px; bottom: 8.5rem; padding: 4px; }
+  .memphis-hud .hud-minimap > :first-child { display: none; }
+  .memphis-hud .hud-buttons { gap: 5px; bottom: 12px; }
+  .memphis-hud .hud-buttons button { width: 46px; height: 46px; }
+  .memphis-hud .hud-objective { width: min(45vw, 24rem); right: 94px; padding: 4px 8px; }
+  .memphis-hud .hud-objective > :first-child { display: none; }
+  .memphis-hud .hud-objective > :nth-child(2) { margin: 0; font-size: 12px; }
+  .memphis-hud button[aria-label="Pause"] { top: 10px; min-height: 42px; }
+  .memphis-hud .hud-dialogue { width: min(64vw, 480px); padding: 4px 8px; bottom: 12px; }
+  .memphis-hud .hud-dialogue img { height: 48px; }
+  .memphis-hud:has(.hud-dialogue) [data-testid="interaction-prompt"]:not(button) { display: none; }
+  .memphis-hud .hud-court-controls { left: 138px; right: 76px; bottom: 8px; justify-content: center; }
+}

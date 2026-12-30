@@ -47,7 +47,11 @@ try {
     // Observe the actual composite, not a second copy of the timing algorithm.
     const clear = CanvasRenderingContext2D.prototype.clearRect;
     CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-      if (this.canvas.closest('[data-testid="tiny-live"]')) window.fanFrames = new Set();
+      if (this.canvas.closest('[data-testid="tiny-live"]')) {
+        window.fanFrames = new Set();
+        window.shoulders = [];
+        window.feet = [];
+      }
       return clear.apply(this, args);
     };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
@@ -56,7 +60,16 @@ try {
       // using the torso origin for a split sprite.
       if (/\/game-v2\/tiny\/(fans|cheer|arrivals)\.webp$/.test(image.src)) {
         const [x, y] = args;
-        if (y % (image.height / 2) === 0) window.fanFrames.add([image.src, x, y].join(":"));
+        const transform = this.getTransform();
+        if (y % (image.height / 2) === 0) {
+          window.fanFrames.add([image.src, x, y].join(":"));
+          window.shoulders.push(transform.b / transform.a);
+        } else {
+          // Measure the bottom of each leg in actual screen coordinates.
+          const [, , , , left, top, width, height] = args;
+          const shoe = transform.transformPoint({ x: left + width / 2, y: top + height });
+          window.feet.push(shoe.y);
+        }
       }
       if (image.src?.endsWith("/game-v2/tiny/mouths.webp")) {
         window.lastLip = {
@@ -229,6 +242,40 @@ try {
   await checkLip(50.28, 15, 2);
   await checkLip(50.9, 0, 2);
   await checkLip(51.41, 14, 2);
+  const danceAt = async (time) => {
+    await audio.evaluate((a, seconds) => {
+      window.lastLip = null;
+      a.currentTime = seconds;
+    }, time);
+    await page.waitForFunction(() => window.lastLip);
+    return page.evaluate(() => ({ shoulders: window.shoulders, feet: window.feet }));
+  };
+  // On the wide portrait shot the entire pit is visible. Sample more than
+  // one step (including offbeats), then rewind to verify deterministic poses.
+  const frames = [];
+  for (const time of [15, 15.27, 15.55, 15.82, 16.1, 16.37, 16.65, 16.92]) {
+    const frame = await danceAt(time);
+    assert.equal(frame.shoulders.length, 8);
+    assert.equal(frame.feet.length, 16);
+    frames.push(frame);
+  }
+  assert.deepEqual(await danceAt(15), frames[0], "Seeking must restore the same dance step");
+  for (let i = 0; i < 8; i++) {
+    const roll = frames.map(({ shoulders }) => shoulders[i]);
+    const step = frames.map(({ feet }) => feet[i * 2] - feet[i * 2 + 1]);
+    assert.ok(Math.max(...roll) - Math.min(...roll) > 0.04, "Still shoulders: fan " + i);
+    assert.ok(Math.min(...step) < -2 && Math.max(...step) > 2, "No weight shift: fan " + i);
+  }
+  await shot("dancing");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const still = await danceAt(15.55);
+  assert.deepEqual(still.shoulders, Array(8).fill(0));
+  assert.equal(still.feet.length, 0, "Reduced motion should draw whole resting poses");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await checkLip(51.41, 14, 2);
+  console.log(
+    "PASS: eight dancers shift weight, roll shoulders, rewind and respect reduced motion",
+  );
   await page.keyboard.press("Space");
   await waitForSet(2, 51.41);
   console.log("PASS: singing, breaths, seek, both costumes and camera changes while paused");

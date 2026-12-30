@@ -81,6 +81,7 @@ import { buildRaceCircuit, animateHauntAtmosphere } from "./world/activities";
 import { animateRiverfront, setRiverSky } from "./world/riverfront-production";
 import { animateHauntLibrary } from "./world/kits/haunt-library";
 import { characters, frameSize } from "./assets/characters";
+import { streetDay, type SidewalkRoute } from "./world/daily-life";
 import { profileSign, stride, stridePlane, strideSoles } from "./world/walking";
 import {
   characterMaterial,
@@ -618,17 +619,17 @@ export function startSackV2(
   let padY = 0;
   let padPrev: boolean[] = [];
   let padConnected = false;
+  const cityClock = streetDay(world.pedestrians);
   let night = false;
   let golden = false;
-  const cycleLight = () => {
-    if (!night && !golden) golden = true;
-    else if (golden) {
-      golden = false;
-      night = true;
-    } else {
-      night = false;
-    }
-  };
+  function syncLight() {
+    night = cityClock.period === "night";
+    golden = cityClock.period === "golden";
+  }
+  function cycleLight() {
+    cityClock.skip();
+    syncLight();
+  }
   let place: Place = "street";
   let dollars = 240;
   let respect = 12;
@@ -1436,6 +1437,7 @@ export function startSackV2(
       charge: place === "court" ? charge : activityCharge(city),
       night,
       golden,
+      minute: cityClock.minute,
       made,
       taken,
       activity: city.race
@@ -1461,6 +1463,7 @@ export function startSackV2(
       teamJerseys,
       basketballKit: COURT_KIT_NAMES[courtKitIndex],
       dialogue,
+      localPortrait: cityClock.portrait(dialogue),
       carrying,
       x: player.position.x,
       z: player.position.z,
@@ -1534,6 +1537,10 @@ export function startSackV2(
     if (place === "haunt" && nearLocal(world.haunt.exit, 1.5, 0, 500)) return "E  Leave the house";
     if (place === "court") return ballHeld ? "Hold to shoot" : "E  Pick up ball";
     if (namedPed(1.7)) return "E  Talk";
+    if (place === "street") {
+      const local = cityClock.nearest(player.position);
+      if (local) return "E  Talk to " + local.plan.name;
+    }
     return "";
   }
 
@@ -1578,6 +1585,10 @@ export function startSackV2(
 
   const qaMode = new URLSearchParams(window.location.search).get("qa") === "1";
   function step(dt: number, hold: boolean, interact: boolean) {
+    if (!paused && !logOpen && canWatchTiny()) {
+      cityClock.advance(dt);
+      syncLight();
+    }
     applyNight();
     // Dynamic resolution on real GPUs: drop render resolution fast when frames run
     // slow (avg over 2 s > 24 ms ≈ under 42 fps), creep back after sustained headroom.
@@ -1999,7 +2010,8 @@ export function startSackV2(
     updateTraffic(dt);
     updatePeds(dt);
     placeCamera(dt);
-    if (place === "street") world.benchChat(dt, player.position, camera);
+    // Update on both sides of the court fence to clear the previous street caption.
+    world.benchChat(dt, player.position, camera, cityClock.lighting);
     faceAvatar(dt);
     foodReceiver.update(camera);
     if (foodReceiver.active) avatar.visible = false;
@@ -2410,7 +2422,12 @@ export function startSackV2(
       return;
     }
     const who = namedPed(1.7);
-    if (who && place === "street") grant(triggerSpot(city, who, dollars));
+    if (place !== "street") return;
+    if (who) grant(triggerSpot(city, who, dollars));
+    else {
+      const remark = cityClock.talk(player.position);
+      if (remark) say(remark);
+    }
   }
 
   let talkLeft = 0;
@@ -2796,18 +2813,13 @@ export function startSackV2(
       world.gatherAtMarquee(atMarquee);
     }
     for (const ped of world.pedestrians) {
-      const route = ped.userData.route as
-        | {
-            pts: { x: number; z: number }[];
-            i: number;
-            dir: number;
-            speed: number;
-            phase: number;
-            stopSeconds?: number;
-            wait?: number;
-            gait?: number;
-          }
-        | undefined;
+      const route = ped.userData.route as SidewalkRoute | undefined;
+      if (route && cityClock.speaking(ped, player.position, dialogue)) {
+        route.gait = ped.userData.gait = 0;
+        aimHeading(ped, Math.atan2(player.position.x - ped.position.x, player.position.z - ped.position.z), dt, 5);
+        ped.userData.life = (ped.userData.life ?? ped.id) + dt;
+        continue;
+      }
       if (route && !ped.userData.idle) {
         const target = route.pts[route.i];
         if ((route.wait ?? 0) > 0) {
@@ -4072,12 +4084,9 @@ export function startSackV2(
       if (opts.dialogue != null) dialogue = opts.dialogue;
       if (opts.carrying != null) carrying = opts.carrying;
       if (opts.delivered != null) delivered = opts.delivered;
-      if (opts.golden) {
-        golden = true;
-        night = false;
-      } else if (opts.night != null) {
-        night = opts.night;
-        golden = false;
+      if (opts.golden || opts.night != null) {
+        cityClock.skip(opts.golden ? "golden" : opts.night ? "night" : "day");
+        syncLight();
       }
       if (opts.facing) facing = opts.facing;
       foodReceiver.reset();
@@ -4381,6 +4390,7 @@ export function startSackV2(
         place,
       };
     },
+    routines: cityClock.snapshot,
     benchLine() {
       return world.benchChat.line();
     },
