@@ -13,7 +13,19 @@ export function createVendorTv(parent: THREE.Group) {
   video.preload = "none"; video.loop = true; video.playsInline = true;
   video.setAttribute("playsinline", ""); video.volume = .55;
   const texture = new THREE.VideoTexture(video); texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ color: 0x030303, toneMapped: false });
+  // Show a channel card until the player actually starts the supplied clip.
+  const card = document.createElement("canvas");
+  card.width = 512; card.height = 288;
+  const ctx = card.getContext("2d")!;
+  ctx.fillStyle = "#201321"; ctx.fillRect(0, 0, 512, 288);
+  ctx.strokeStyle = "#e8a541"; ctx.lineWidth = 6; ctx.strokeRect(13,13,486,262);
+  ctx.fillStyle = "#ffae4a"; ctx.textAlign = "center"; ctx.font = "bold 32px sans-serif";
+  ctx.fillText("◆   M E M P H I S   ◆", 256, 70);
+  ctx.fillStyle = "#fff5da"; ctx.font = "italic 900 84px sans-serif"; ctx.fillText("VELI TV", 250, 166);
+  ctx.fillStyle = "#ffae4a"; ctx.font = "bold 31px sans-serif"; ctx.fillText("▶   PLAY MUSIC", 256, 233);
+  const standby = new THREE.CanvasTexture(card);
+  standby.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map: standby, toneMapped: false });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.5, .844), material);
   screen.name = "veli-tv-picture"; screen.rotation.y = Math.PI; screen.position.z = -.08; group.add(screen);
   let failure = "";
@@ -34,7 +46,7 @@ export function createVendorTv(parent: THREE.Group) {
       time: video.currentTime, error: failure, mapped: material.map === texture }),
     dispose: () => {
       pause(); video.removeEventListener("loadeddata", loaded); video.removeEventListener("error", failed);
-      video.removeAttribute("src"); video.load(); texture.dispose(); material.dispose(); shell.dispose();
+      video.removeAttribute("src"); video.load(); texture.dispose(); standby.dispose(); material.dispose(); shell.dispose();
       group.traverse(obj => { if (obj instanceof THREE.Mesh) obj.geometry.dispose(); });
     },
   };

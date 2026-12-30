@@ -95,16 +95,20 @@ try {
   // Beale atmosphere must be a true nighttime effect rather than flat
   // permanently glowing floor artwork. No screenshot is needed to verify
   // the authored mesh/material state.
-  const bealeDay = await page.evaluate(() => window.__SACK_V2_INPUT__.bealeProduction());
-  check(bealeDay.built && bealeDay.version === 2 && bealeDay.poolCount === 7,
-    "production Beale neon spill meshes mount and reuse light materials", bealeDay);
-  const bealeNight = await page.evaluate(async () => {
-    window.__SACK_V2_INPUT__.setShot({ x: 40, z: -48.2, night: true });
+  // Seven storefronts plus the pink and blue pools outside Tiny's marquee.
+  const expectedPools = 9;
+  const bealeAt = (night) => page.evaluate(async (night) => {
+    window.__SACK_V2_INPUT__.setShot({ x: 40, z: -48.2, night });
     for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
     return window.__SACK_V2_INPUT__.bealeProduction();
-  });
-  check(bealeNight.opacities.length === 7 && bealeNight.opacities.every((a) => a >= 0.22),
-    "nighttime Beale venue signs illuminate pavement", bealeNight);
+  }, night);
+  const bealeDay = await bealeAt(false);
+  check(bealeDay.built && bealeDay.version === 2 && bealeDay.poolCount === expectedPools &&
+    bealeDay.opacities.length === expectedPools && bealeDay.opacities.every((a) => a === 0),
+    "Beale pavement lights mount but stay off in daylight", bealeDay);
+  const bealeNight = await bealeAt(true);
+  check(bealeNight.opacities.length === expectedPools && bealeNight.opacities.every((a) => a >= 0.22),
+    "Beale venues including Tiny's marquee illuminate the pavement at night", bealeNight);
   check(errors.length === 0, "foundation boot has no page errors", errors);
   console.log("foundation smoke passed");
 } finally {

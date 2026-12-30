@@ -1,0 +1,228 @@
+.tiny-live {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  overflow: hidden;
+  color: #fff8ea;
+  background: radial-gradient(ellipse, #181643 10%, #080719 62%, #05030c);
+  font:
+    600 15px/1.2 "DM Sans",
+    sans-serif;
+  user-select: none;
+  isolation: isolate;
+}
+.tiny-live * {
+  box-sizing: border-box;
+}
+.tiny-live canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tiny-live header {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(18px, env(safe-area-inset-left));
+  right: max(18px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tiny-live button,
+.tiny-location {
+  border-radius: 40px;
+  color: inherit;
+  border: 1px solid #ffffff26;
+  background: #0b0a1adb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+}
+.tiny-live button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tiny-live .tiny-camera {
+  margin: 0 8px 0 auto;
+  font-size: 13px;
+  width: 87px;
+  gap: 6px;
+}
+.tiny-live button:hover {
+  background: #393150;
+}
+.tiny-live button:active {
+  transform: scale(0.96);
+}
+.tiny-live :focus-visible {
+  outline: 3px solid #82e1ff;
+  outline-offset: 2px;
+}
+.tiny-location {
+  letter-spacing: 0.16em;
+  font-size: 11px;
+  padding: 0 15px;
+  min-height: 34px;
+  font-weight: 700;
+}
+.tiny-location span {
+  width: 8px;
+  height: 8px;
+  border-radius: 10px;
+  background: #ff525f;
+  box-shadow: 0 0 10px #ff315f;
+}
+.tiny-center {
+  position: absolute;
+  top: 49%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #0c0a20f5;
+  text-align: center;
+  border-radius: 20px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+.tiny-deck {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(700px, 96%);
+  border-radius: 45px;
+  padding: 10px 13px;
+  background: linear-gradient(120deg, #101026f5, #180d23f7);
+  border: 1px solid #ffedd038;
+  box-shadow: 0 10px 32px #06020c99;
+}
+.tiny-deck button {
+  border: none;
+  background: transparent;
+  font-size: 14px;
+}
+.tiny-deck .tiny-transport {
+  color: #150d1c;
+  background: #fff1d5;
+  border-radius: 100%;
+  width: 46px;
+  height: 46px;
+}
+.tiny-deck .tiny-transport:hover {
+  background: white;
+}
+.tiny-deck [data-testid="tiny-cheer"] {
+  background: #ffbc62;
+  color: #211024;
+  padding: 0 18px;
+}
+.tiny-deck [data-testid="tiny-cheer"]:hover {
+  background: #ffda96;
+}
+.tiny-deck b {
+  font-variant-numeric: tabular-nums;
+}
+.tiny-track {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px 0;
+}
+.tiny-line {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+.tiny-line span {
+  color: #ffae75;
+  margin: 0 4px;
+}
+.tiny-line small {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #d5cfe1;
+}
+.tiny-track input {
+  appearance: none;
+  display: block;
+  cursor: pointer;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: linear-gradient(#ffaf67, #ffaf67) left center no-repeat;
+  position: relative;
+}
+.tiny-track input::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1.5px) 0;
+  background: #ffffff49;
+  z-index: -1;
+}
+.tiny-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 20px;
+  background: #fff3d9;
+}
+@media (max-width: 610px) {
+  .tiny-deck {
+    border-radius: 24px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 0;
+    width: min(94%, 430px);
+  }
+  .tiny-track {
+    flex: 0 0 100%;
+    order: -1;
+  }
+  .tiny-live .tiny-deck button {
+    padding: 0 8px;
+  }
+  .tiny-location {
+    font-size: 10px;
+  }
+}
+@media (max-height: 520px) {
+  .tiny-live header {
+    top: 6px;
+  }
+  .tiny-deck {
+    bottom: 4px;
+    gap: 2px;
+    padding: 3px 6px;
+    flex-wrap: nowrap;
+    width: min(96%, 630px);
+  }
+  .tiny-track {
+    order: 0;
+    flex: 1;
+  }
+  .tiny-line small,
+  .tiny-location {
+    letter-spacing: 0.08em;
+    padding: 0 8px;
+  }
+  .tiny-deck button span {
+    display: none;
+  }
+  .tiny-deck button {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 350px) {
+  .tiny-deck button span {
+    display: none;
+  }
+}

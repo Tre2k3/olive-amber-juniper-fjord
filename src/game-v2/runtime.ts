@@ -30,7 +30,14 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { createRenderQuality } from "./core/render-quality";
-import type { Facing, HudState, Place, Solid, V2Public } from "./core/types";
+import {
+  TINY_VENUE,
+  type Facing,
+  type HudState,
+  type Place,
+  type Solid,
+  type V2Public,
+} from "./core/types";
 import { productionLanes, sampleLane, gapAhead, type Lane } from "./roads/lanes";
 import { BACKUP_KEY, createSaveWriter, loadSave, SAVE_KEY } from "./core/persistence";
 import { pullCamera } from "./core/camera-collision";
@@ -60,6 +67,8 @@ import {
 import { createCourtAnimation } from "./world/kits/court-animation";
 import { createCourtUniforms, COURT_KITS, COURT_KIT_NAMES } from "./world/kits/court-uniforms";
 import { animateNets, exciteNet } from "./world/kits/hoop";
+import { buildLunch } from "./world/lunch";
+import { buildVenueLife } from "./world/venue-life";
 import { buildSlice, carBody, spawnCourtActor, type SliceWorld } from "./world/slice";
 import { presentVehicles } from "./world/kits/vehicles";
 import { faceFoliage } from "./world/kits/trees";
@@ -74,6 +83,8 @@ import { buildRaceCircuit, animateHauntAtmosphere } from "./world/activities";
 import { animateRiverfront, setRiverSky } from "./world/riverfront-production";
 import { animateHauntLibrary } from "./world/kits/haunt-library";
 import { characters, frameSize } from "./assets/characters";
+import { streetDay, type SidewalkRoute } from "./world/daily-life";
+import { profileSign, stride, stridePlane, strideSoles } from "./world/walking";
 import {
   characterMaterial,
   footMarker,
@@ -311,6 +322,7 @@ export function startSackV2(
   activeStop?.();
   startupMark("buildWorld:start");
   const world = buildSlice();
+  const venueLife = buildVenueLife(world);
   startupMark("buildWorld:end");
   // Static batching: never-moving meshes merged per material per 40 m cell
   // (~8,400 meshes / draw calls was the main cause of the sluggish feel).
@@ -323,6 +335,7 @@ export function startSackV2(
   const veliTv = createVendorTv(veliTruck);
   const foodTrucks = buildFoodCourt(world.exterior);
   const foodCourt = freshFoodCourt();
+  const lunch = buildLunch(world, { veli: veliTruck, ...foodTrucks });
   let raceOverview = false;
   let lastBowlRack = 0;
   const renderer = new THREE.WebGLRenderer({
@@ -502,6 +515,9 @@ export function startSackV2(
   /** Direction from the pier into open river water (toward the old bobber spot). */
   const PIER_WATER = { x: -0.92, z: -0.4 };
   let paused = false;
+  let storePaused = false;
+  let tinyLive = false;
+  let atMarquee = false;
   /** The HQ counter shop (real 10letters.store catalog). */
   let shopOpen = false;
   const SHOP_COUNTER = { x: -4.9, z: 4.15 };
@@ -583,31 +599,11 @@ export function startSackV2(
       if (face === facing) applyBenji(face);
     });
   }
-  // Walk cycle built from Benji's OWN sprite pixels (scripts/build-benji-strides.py):
-  // each view has two stride frames (one foot lifted / legs swung), so his look
-  // never changes. Frames share the standing canvas, so geometry stays put.
-  const strideFrames: Partial<
-    Record<Facing, [THREE.Texture | undefined, THREE.Texture | undefined]>
-  > = {};
-  const STRIDE_FILES: Record<Facing, [string, string]> = {
-    back: ["back-l", "back-r"],
-    front: ["front-l", "front-r"],
-    left: ["left-a", "left-b"],
-    right: ["right-a", "right-b"],
-  };
-  for (const face of Object.keys(STRIDE_FILES) as Facing[]) {
-    const pair: [THREE.Texture | undefined, THREE.Texture | undefined] = [undefined, undefined];
-    strideFrames[face] = pair;
-    STRIDE_FILES[face].forEach((name, i) => {
-      loader.load(`/game-v2/characters/benji/stride/${name}.png?v=1`, (tex) => {
-        solidCutout(tex);
-        pair[i] = tex;
-      });
-    });
-  }
   let glideX = 0;
   let glideZ = 0;
-  /** Distance walked. Stride sheets flip on this, not on a timer. */
+  let stepPhase = 0;
+  let stepSpeed = 0;
+  /** Ball-handling cadence. */
   let travel = 0;
 
   const lanes = productionLanes();
@@ -627,17 +623,17 @@ export function startSackV2(
   let padY = 0;
   let padPrev: boolean[] = [];
   let padConnected = false;
+  const cityClock = streetDay(world.pedestrians);
   let night = false;
   let golden = false;
-  const cycleLight = () => {
-    if (!night && !golden) golden = true;
-    else if (golden) {
-      golden = false;
-      night = true;
-    } else {
-      night = false;
-    }
-  };
+  function syncLight() {
+    night = cityClock.period === "night";
+    golden = cityClock.period === "golden";
+  }
+  function cycleLight() {
+    cityClock.skip();
+    syncLight();
+  }
   let place: Place = "street";
   let dollars = 240;
   let respect = 12;
@@ -933,8 +929,36 @@ export function startSackV2(
     /* fresh slice */
   }
 
+  function canWatchTiny() {
+    return (
+      !storePaused &&
+      !loadBlocked &&
+      place === "street" &&
+      !locked(city) &&
+      !fishingLocks(fishing) &&
+      !shopOpen &&
+      !veli.open &&
+      !foodCourt.open &&
+      !foodReceiver.active &&
+      veli.serving <= 0 &&
+      foodCourt.left <= 0
+    );
+  }
+
+  function atTinyVenue() {
+    // Cover the width of the marquee (including the offset door), but not the road.
+    return canWatchTiny() && player.position.z < -58.1 && near(TINY_VENUE, 3.3);
+  }
+
+  function openTiny() {
+    if (paused ? !canWatchTiny() : !atTinyVenue()) return;
+    tinyLive = true;
+    veliTv.pause();
+    togglePause(true);
+  }
+
   const onKey = (e: KeyboardEvent, down: boolean) => {
-    if (loadBlocked) return; // loading error screen is up
+    if (loadBlocked || tinyLive) return;
     const code = e.code || e.key;
     if (veli.open && e.target instanceof HTMLSelectElement) return;
     if ((veli.open || foodCourt.open || shopOpen) && code !== "KeyE") {
@@ -991,6 +1015,10 @@ export function startSackV2(
     else names.forEach((name) => keys.delete(name));
     // A quick interaction tap may start and end between two rendered frames.
     if (down && (code === "KeyE" || e.key === "e" || e.key === "E")) {
+      if (atTinyVenue()) {
+        openTiny();
+        return;
+      }
       if (place === "street" && near(VELI_ANCHOR, 2) && !veli.open && veli.serving <= 0)
         veliTv.play();
       interactQueued = true;
@@ -999,13 +1027,14 @@ export function startSackV2(
     if (down && (code === "KeyM" || e.key === "m" || e.key === "M")) logOpen = !logOpen;
   };
   function togglePause(next = !paused) {
+    if (!next && (storePaused || tinyLive)) return;
     paused = next;
     if (paused) {
       clearKeys();
       charging = false;
       audio.suspend();
     } else {
-      audio.resume();
+      if (!document.hidden) audio.resume();
       last = performance.now();
     }
     push(hud());
@@ -1016,6 +1045,7 @@ export function startSackV2(
     keys.clear();
     pulses.clear();
     touchX = touchY = 0;
+    padX = padY = 0;
     glideX = glideZ = 0;
     charging = false;
     interactQueued = interactHeld = false;
@@ -1033,16 +1063,29 @@ export function startSackV2(
   };
   window.addEventListener("keydown", kd);
   // Embedded in 10letters.store's /arcade page: listen first, then GG_READY; the store may pause/resume us.
-  storeLink.start({ onPause: () => togglePause(true), onResume: () => togglePause(false) });
+  storeLink.start({
+    onPause: () => {
+      // Unmount the player so the host can silence both audio sources.
+      storePaused = true;
+      tinyLive = false;
+      togglePause(true);
+    },
+    onResume: () => {
+      storePaused = false;
+      togglePause(false);
+    },
+  });
   const wake = () => {
+    if (paused || document.hidden) return;
     audio.unlock();
     audio.setMusicEnabled(true);
   };
   const onWakeKey = (e: KeyboardEvent) => {
+    if (tinyLive) return;
     wake();
     if (e.code === "KeyX") audio.toggleMuted();
   };
-  const onAudioVisibility = () => (document.hidden ? audio.suspend() : audio.resume());
+  const onAudioVisibility = () => (document.hidden || paused ? audio.suspend() : audio.resume());
   window.addEventListener("keydown", onWakeKey);
   window.addEventListener("pointerdown", wake, { passive: true });
   document.addEventListener("visibilitychange", onAudioVisibility);
@@ -1054,6 +1097,7 @@ export function startSackV2(
   let orbitPointer: number | null = null;
   let lastOrbitX = 0;
   const orbitDown = (e: PointerEvent) => {
+    if (tinyLive) return;
     if (orbitPointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
     orbitPointer = e.pointerId;
     lastOrbitX = e.clientX;
@@ -1184,12 +1228,14 @@ export function startSackV2(
     // Error screen up: no simulation or rendering behind it (it covers the game). The
     // first frame is the most expensive work on the thread; running it behind the error
     // made the Reload button unresponsive.
-    if (loadBlocked) return;
+    if (loadBlocked || tinyLive) return;
     framesRun++;
     if (framesRun === 1) startupMark("firstFrame");
-    const rawMs = now - last;
-    const dt = Math.min(0.033, (now - last) / 1000);
-    last = now;
+    // A queued RAF can predate world construction or a resume. A negative step
+    // reverses exponential camera easing and can flip the whole projection.
+    const rawMs = Math.max(0, now - last);
+    const dt = Math.min(0.033, rawMs / 1000);
+    last = Math.max(last, now);
     // Stage 1 of the quality ladder (real GPUs): once resolution has dropped,
     // refresh shadows every other frame — the sun is fixed, so it barely shows.
     if (!quality.cpuRenderer && !qaMode) {
@@ -1220,19 +1266,11 @@ export function startSackV2(
 
     const { hold, interactEdge } = pollInput();
     if (veli.serving > 0) veli.serving = Math.max(0, veli.serving - dt);
-    animateVeliTruck(veliTruck, veli.serving, player.position);
     if (place !== "street" || !near(VELI_ANCHOR, 8)) veliTv.pause();
     if (foodCourt.left > 0) {
       foodCourt.left = Math.max(0, foodCourt.left - dt);
       if (foodCourt.left === 0) foodCourt.serving = null;
     }
-    animateFoodCourt(
-      foodTrucks,
-      foodCourt.serving,
-      foodCourt.left,
-      player.position,
-      foodCourt.activeBrother,
-    );
     const serving = veli.serving > 0 ? veli.serving : foodCourt.left;
     const vendor =
       veli.serving > 0 ? veliTruck : foodCourt.serving ? foodTrucks[foodCourt.serving] : null;
@@ -1395,6 +1433,7 @@ export function startSackV2(
       charge: place === "court" ? charge : activityCharge(city),
       night,
       golden,
+      minute: cityClock.minute,
       made,
       taken,
       activity: city.race
@@ -1420,6 +1459,7 @@ export function startSackV2(
       teamJerseys,
       basketballKit: COURT_KIT_NAMES[courtKitIndex],
       dialogue,
+      localPortrait: cityClock.portrait(dialogue),
       carrying,
       x: player.position.x,
       z: player.position.z,
@@ -1447,12 +1487,16 @@ export function startSackV2(
         : null,
       paused,
       muted: audio.muted,
+      tiny: canWatchTiny()
+        ? { open: tinyLive, near: atTinyVenue(), volume: audio.settings.master }
+        : undefined,
       bestBowl: city.bestBowl,
       bestRace: city.bestRace,
     };
   }
 
   function promptFor() {
+    if (atTinyVenue()) return "E  Watch Tiny live on Beale";
     if (veli.open || foodCourt.open || shopOpen) return "";
     if (foodCourt.left > 0) return "Your food is coming from the window.";
     const vendor = nearFoodVendor();
@@ -1489,6 +1533,10 @@ export function startSackV2(
     if (place === "haunt" && nearLocal(world.haunt.exit, 1.5, 0, 500)) return "E  Leave the house";
     if (place === "court") return ballHeld ? "Hold to shoot" : "E  Pick up ball";
     if (namedPed(1.7)) return "E  Talk";
+    if (place === "street") {
+      const local = cityClock.nearest(player.position);
+      if (local) return "E  Talk to " + local.plan.name;
+    }
     return "";
   }
 
@@ -1533,6 +1581,10 @@ export function startSackV2(
 
   const qaMode = new URLSearchParams(window.location.search).get("qa") === "1";
   function step(dt: number, hold: boolean, interact: boolean) {
+    if (!paused && !logOpen && canWatchTiny()) {
+      cityClock.advance(dt);
+      syncLight();
+    }
     applyNight();
     // Dynamic resolution on real GPUs: drop render resolution fast when frames run
     // slow (avg over 2 s > 24 ms ≈ under 42 fps), creep back after sustained headroom.
@@ -1646,6 +1698,7 @@ export function startSackV2(
         padPrev = [];
       }
     }
+    if (tinyLive) return; // A gamepad interaction can open the show mid-step.
     const cameraTurn = (keys.has("KeyR") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
     camYaw += cameraTurn * 1.75 * dt;
     if (cameraTurn !== 0) lastOrbitAt = performance.now() / 1000;
@@ -1765,6 +1818,7 @@ export function startSackV2(
       glideX = 0;
       glideZ = 0;
     }
+    const startX = player.position.x, startZ = player.position.z;
     if (place === "haunt") {
       // Substeps prevent sprinting across multiple risers or thin rail collisions.
       const count = Math.max(1, Math.ceil((Math.hypot(glideX, glideZ) * dt) / 0.09));
@@ -1834,6 +1888,11 @@ export function startSackV2(
       }
       resolve(player.position, 0.34, zone.solids, zone.ox, zone.oz);
     }
+    // Advance only by actual movement after collision resolution. Cap cadence
+    // for arcade sprint speeds and exclude rewinds/door transfers.
+    const moved = Math.hypot(player.position.x - startX, player.position.z - startZ);
+    stepSpeed = !busy && moved < 22 * dt ? Math.min(moved / dt, Math.hypot(glideX, glideZ)) : 0;
+    stepPhase = (stepPhase + Math.min(stepSpeed / 0.74, 2.45 + stepSpeed * 0.135) * dt) % 2;
     carried.visible = carrying;
     world.counterPack.visible = !carrying && !delivered;
 
@@ -1946,7 +2005,24 @@ export function startSackV2(
     updateBall(dt, hold, interact);
     updateTraffic(dt);
     updatePeds(dt);
+    venueLife.update(dt, player.position);
     placeCamera(dt);
+    // Update on both sides of the court fence to clear the previous street caption.
+    world.benchChat(dt, player.position, camera, cityClock.lighting);
+    // Present each counter once per simulation step, even during fixed-step capture.
+    animateVeliTruck(veliTruck, veli.serving, player.position);
+    animateFoodCourt(
+      foodTrucks,
+      foodCourt.serving,
+      foodCourt.left,
+      player.position,
+      foodCourt.activeBrother,
+    );
+    const finishing = foodReceiver.active
+      ? foodReceiver.x === VELI_ANCHOR.x ? "veli" : "brothers"
+      : null;
+    const reserved = veli.open || veli.serving > 0 ? "veli" : foodCourt.open ?? foodCourt.serving ?? finishing;
+    lunch.update(dt, player.position, camera, reserved, place === "street");
     faceAvatar(dt);
     foodReceiver.update(camera);
     if (foodReceiver.active) avatar.visible = false;
@@ -2357,7 +2433,12 @@ export function startSackV2(
       return;
     }
     const who = namedPed(1.7);
-    if (who && place === "street") grant(triggerSpot(city, who, dollars));
+    if (place !== "street") return;
+    if (who) grant(triggerSpot(city, who, dollars));
+    else {
+      const remark = cityClock.talk(player.position);
+      if (remark) say(remark);
+    }
   }
 
   let talkLeft = 0;
@@ -2433,13 +2514,20 @@ export function startSackV2(
         pin.position.y += (0.24 - pin.position.y) * (1 - Math.exp(-9 * dt));
       }
     const bowl = city.bowl;
+    venueLife.frameLane(Boolean(bowl));
     if (!bowl) {
       bowlBall.visible = false;
       return;
     }
+    carried.visible = false;
     const laneX = 92;
     const startZ = -18.15;
     const roll = bowl.roll;
+    const p = bowl.phase === "aim" ? 0 :
+      bowl.phase === "approach" ? Math.min(1, roll.approach / 0.78) : 1;
+    player.position.set(laneX + roll.aim * 0.46 - 0.26, 0.15, startZ + 1.08 * (1 - p));
+    stepSpeed = bowl.phase === "approach" ? 1.24 : 0;
+    stepPhase = p * 1.65;
     bowlBall.visible = true;
     if (bowl.phase === "finished") {
       bowlBall.visible = false;
@@ -2450,16 +2538,12 @@ export function startSackV2(
     if (bowl.phase === "aim" || bowl.phase === "approach") {
       // Four-step approach: Benji walks from the dots to the foul line while
       // the ball swings back and comes through at the release point.
-      const p = bowl.phase === "approach" ? Math.min(1, roll.approach) : 0;
-      player.position.z = startZ + 1.7 * (1 - p);
-      player.position.x = laneX + roll.aim * 0.46;
-      const swing =
-        bowl.phase === "approach" ? Math.sin(Math.min(1, roll.approach / 0.78) * Math.PI) : 0;
+      const swing = Math.sin(p * Math.PI);
       // Swing goes back (+z, toward the bowler's rear) then forward past the knee.
       bowlBall.position.set(
-        player.position.x + 0.32,
-        player.position.y + 0.74 - swing * 0.46,
-        player.position.z + swing * 0.55 - (p > 0.78 ? (p - 0.78) * 2.2 : 0),
+        player.position.x + 0.26,
+        player.position.y + 0.77 - p ** 3 * 0.64,
+        player.position.z + swing * 0.28,
       );
       bowlBall.rotation.set(0, 0, 0);
       return;
@@ -2467,7 +2551,7 @@ export function startSackV2(
     const b = roll.ball;
     if (!b) return;
     const loftY = roll.loft > 0 ? Math.max(0, roll.loft * 0.3 * (1 - b.s / 1.2)) : 0;
-    bowlBall.position.set(laneX + b.u, 0.11 + loftY, startZ - b.s);
+    bowlBall.position.set(laneX + b.u, 0.28 + loftY, startZ - b.s);
     bowlBall.rotation.x -= dt * (b.vs * 9);
     bowlBall.rotation.y = b.vu * 0.3;
   }
@@ -2736,18 +2820,20 @@ export function startSackV2(
   }
 
   function updatePeds(dt: number) {
+    // Two radii prevent passers-by at the edge from turning the line around each frame.
+    const approaching = place === "street" && near(TINY_VENUE, atMarquee ? 15 : 10);
+    if (atMarquee !== approaching) {
+      atMarquee = approaching;
+      world.gatherAtMarquee(atMarquee);
+    }
     for (const ped of world.pedestrians) {
-      const route = ped.userData.route as
-        | {
-            pts: { x: number; z: number }[];
-            i: number;
-            dir: number;
-            speed: number;
-            phase: number;
-            wait?: number;
-            gait?: number;
-          }
-        | undefined;
+      const route = ped.userData.route as SidewalkRoute | undefined;
+      if (route && cityClock.speaking(ped, player.position, dialogue)) {
+        route.gait = ped.userData.gait = 0;
+        aimHeading(ped, Math.atan2(player.position.x - ped.position.x, player.position.z - ped.position.z), dt, 5);
+        ped.userData.life = (ped.userData.life ?? ped.id) + dt;
+        continue;
+      }
       if (route && !ped.userData.idle) {
         const target = route.pts[route.i];
         if ((route.wait ?? 0) > 0) {
@@ -2768,6 +2854,7 @@ export function startSackV2(
           ) {
             route.wait = 0.16;
             route.gait = 0;
+            ped.userData.gait = 0;
             continue;
           }
           const dx = target.x - ped.position.x;
@@ -2788,7 +2875,7 @@ export function startSackV2(
               route.i += route.dir * 2;
               route.i = Math.max(0, Math.min(route.pts.length - 1, route.i));
             }
-            route.wait = 1.15 + ((ped.id % 5) + 1) * 0.22;
+            route.wait = route.stopSeconds ?? (1.15 + ((ped.id % 5) + 1) * 0.22);
           } else if (dist > 0.02 && next > 0.02) {
             const step = Math.min(dist, next * dt);
             ped.position.x += (dx / dist) * step;
@@ -2867,27 +2954,23 @@ export function startSackV2(
     )
       return;
     const mat = avatar.material as THREE.MeshBasicMaterial;
-    const speed = Math.hypot(glideX, glideZ);
-    // Four-beat cycle per ~5.6 m: stand, stride A, stand, stride B.
-    // A beat every 1.4 m: a running cadence (~2 strides/s) at the new default speed.
-    const beat = speed > 0.28 ? Math.floor(travel / 1.4) % 4 : 0;
-    const pair = strideFrames[face];
-    const stride = beat === 1 ? pair?.[0] : beat === 3 ? pair?.[1] : undefined;
-    const pose = stride ? `${face}-stride-${beat}` : face;
-    if (avatar.userData.pose === pose && mat.map) return;
-    const tex = stride ?? textures[face];
+    const walking = stepSpeed > 0.2 && !courtMatch && !(place === "court" && ballHeld);
+    const pose = walking ? `${face}-stride` : face;
+    const tex = textures[face];
     if (!tex) return;
-    if (avatar.userData.box !== face) {
+    if (avatar.userData.box !== pose) {
       const size = frameSize(characters.benji, face);
       avatar.geometry.dispose();
-      avatar.geometry = solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
-      avatar.userData.box = face;
+      avatar.geometry = walking
+        ? stridePlane(size, "benji", face)
+        : solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
+      avatar.userData.box = pose;
+      mat.map = tex;
+      mat.needsUpdate = true;
+      avatar.userData.pose = pose;
+      avatar.userData.face = face;
     }
-    mat.map = tex;
-    mat.needsUpdate = true;
-    avatar.position.set(0, 0, 0);
-    avatar.userData.pose = pose;
-    avatar.userData.face = face;
+    if (walking) stride(avatar.geometry, stepPhase, stepSpeed);
   }
 
   function rock(mesh: THREE.Object3D, _host: THREE.Object3D) {
@@ -2920,8 +3003,11 @@ export function startSackV2(
     const gait = (host.userData.gait as number) ?? 0;
     const phase = (host.userData.phase as number) ?? 0;
     const walkMap = face === "front" ? tex?.walk : undefined;
-    const stepping = Boolean(walkMap) && gait > 0.22 && ((phase % 1) + 1) % 1 >= 0.5;
-    const pose = stepping ? `${face}-walk` : face;
+    const walking = gait > 0.2;
+    // Retain the approved lead-foot keyframe once per two steps, not on both feet.
+    const beat = ((phase % 2) + 2) % 2;
+    const stepping = Boolean(walkMap) && walking && beat >= 1.32 && beat < 1.68;
+    const pose = stepping ? "front-walk" : walking ? `${face}-stride` : face;
     const uniform = courtUniforms.apply(
       mesh,
       asset?.id ?? "",
@@ -2935,14 +3021,9 @@ export function startSackV2(
         if (mesh.userData.box !== pose) {
           const size = frameSize(asset, stepping ? "walk" : face);
           mesh.geometry.dispose();
-          mesh.geometry = solePlane(
-            size.w,
-            size.h,
-            size.footPad,
-            size.pxH,
-            size.centerPx,
-            size.pxW,
-          );
+          mesh.geometry = walking && !stepping
+            ? stridePlane(size, asset.id ?? "", face)
+            : solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
           mesh.userData.box = pose;
         }
         mesh.userData.pose = pose;
@@ -2951,6 +3032,7 @@ export function startSackV2(
         mat.needsUpdate = true;
       }
     }
+    if (!uniform && walking && !stepping) stride(mesh.geometry, phase, gait);
     seatOnGround(mesh);
     // Within 2m of the camera a bright head can remain clearly visible even
     // at 12% opacity. Hide it completely; only use a ghost farther away when
@@ -2982,7 +3064,7 @@ export function startSackV2(
       mat.needsUpdate = true;
     }
     const s = presentScale(host);
-    mesh.scale.set(s, s, 1);
+    mesh.scale.set(s * profileSign(asset?.id ?? "", face), s, 1);
     const turnaround = Boolean(tex?.back && tex?.left && tex?.right);
     let cardYaw = toCam;
     if (!turnaround) {
@@ -3014,21 +3096,15 @@ export function startSackV2(
     const playerMark = player.getObjectByName("foot-debug");
     if (playerMark) playerMark.visible = debug;
     applyBenji(facing);
+    const shadeLegs = avatar.geometry.hasAttribute("color");
+    if (avatarMat.vertexColors !== shadeLegs) {
+      avatarMat.vertexColors = shadeLegs;
+      avatarMat.needsUpdate = true;
+    }
     avatar.rotation.order = "YZX";
     avatar.rotation.x = 0;
     avatar.rotation.y = yawTo(avatar, camera.position);
     avatar.rotation.z = 0;
-    // Step motion: a bounce and a slight sway each stride, so walking reads even
-    // from behind (Benji's sheet only has a front-facing stride frame).
-    {
-      const sp = Math.hypot(glideX, glideZ);
-      if (sp > 0.28 && !courtMatch) {
-        const phase = (travel / 1.4) * Math.PI;
-        const amt = Math.min(1, sp / 7);
-        avatar.position.y = Math.abs(Math.sin(phase)) * 0.02 * amt;
-        // No side-to-side sway: with real stride frames it read as a waddle.
-      } else avatar.position.y *= 0.75;
-    }
     seatOnGround(avatar);
     avatar.position.y += courtMatch?.players[0]?.jump ?? 0;
     const rim = courtMatch ? matchRim(courtMatch, world.hoops) : world.hoop;
@@ -3341,16 +3417,16 @@ export function startSackV2(
     if (city.bowl) {
       const bowl = city.bowl;
       avatar.visible = true;
-      player.position.set(92, 0, -17.6);
-      const roll =
-        bowl.phase === "aim" ? 0 : bowl.phase === "roll" ? 1 - Math.max(0, bowl.left) / 1.65 : 1;
-      const follow = 1 - Math.exp(-5 * dt);
-      const distanceScale = cameraFraming(camera.aspect, 54, false).distanceScale;
-      const destination = new THREE.Vector3(92.8, 2.7, -17.6 + 4.2 * distanceScale - roll * 7);
-      camera.position.lerp(destination, follow);
-      camera.fov += (54 - camera.fov) * follow;
+      const roll = THREE.MathUtils.smoothstep(bowl.roll.ball?.s ?? 0, 0, 11);
+      const follow = 1 - Math.exp(-7 * dt);
+      const destination = new THREE.Vector3(91.7 + roll * 0.7, 2.55, -13.1 - roll * 8);
+      if (camera.position.z > -12.9 || Math.abs(camera.position.x - 92) > 2)
+        camera.position.copy(destination);
+      else camera.position.lerp(destination, follow);
+      // Follow the ball itself rather than the between-throws countdown.
+      camera.fov += (cameraFraming(camera.aspect, 56, true).fov - camera.fov) * follow;
       camera.updateProjectionMatrix();
-      camera.lookAt(92 + bowl.aim * 0.5, 0.9 - roll * 0.35, -19.1 - roll * 6);
+      camera.lookAt(92 + bowl.aim * 0.4, 0.82 - roll * 0.35, -18.8 - roll * 10);
       return;
     }
     avatar.visible = true;
@@ -3369,10 +3445,19 @@ export function startSackV2(
     let lookX = Math.sin(camYaw);
     let lookZ = Math.cos(camYaw);
     const talking = place === "hq" && dialogue.startsWith("K Blanco");
+    // As Benji approaches the marquee, bring the lens in off the traffic lane.
+    const venue =
+      place === "street" && camDist === null
+        ? THREE.MathUtils.smoothstep(
+            6 - Math.hypot(player.position.x - TINY_VENUE.x, player.position.z - TINY_VENUE.z),
+            0,
+            4,
+          )
+        : 0;
     const dist =
       camDist ??
-      (talking ? 2.9 : place === "haunt" ? 3.2 : inside ? 3.05 : 5.9) * framing.distanceScale;
-    const height = camHeight ?? (talking ? 1.42 : place === "haunt" ? 1.72 : inside ? 1.5 : 2.55);
+      (talking ? 2.9 : place === "haunt" ? 3.2 : inside ? 3.05 : 5.9 - 2.25 * venue) * framing.distanceScale;
+    const height = camHeight ?? (talking ? 1.42 : place === "haunt" ? 1.72 : inside ? 1.5 : 2.55 - 0.5 * venue);
     const side = talking ? 1.35 : 0;
     let destX = player.position.x - lookX * dist + lookZ * side;
     let destZ = player.position.z - lookZ * dist - lookX * side;
@@ -3465,7 +3550,7 @@ export function startSackV2(
     }
     const lookY =
       player.position.y +
-      (camLookY ?? (talking ? 1.12 : place === "haunt" ? 1.34 : inside ? 1.18 : 1.22));
+      (camLookY ?? (talking ? 1.12 : place === "haunt" ? 1.34 : inside ? 1.18 : 1.22 + 0.33 * venue));
     camera.lookAt(player.position.x + lookX * ahead, lookY, player.position.z + lookZ * ahead);
   }
 
@@ -3860,6 +3945,7 @@ export function startSackV2(
     },
     /** Step the game at a fixed 60 Hz without drawing — deterministic QA on any host. */
     simulate(seconds: number) {
+      if (tinyLive) return;
       renderOff = true;
       const n = Math.max(1, Math.round(seconds * 60));
       for (let i = 0; i < n; i++) {
@@ -3872,13 +3958,27 @@ export function startSackV2(
       push(hud());
     },
     setStick(x: number, y: number) {
+      if (tinyLive) return;
       touchX = x;
       touchY = y;
     },
     setCharge(next: boolean) {
+      if (tinyLive) return;
       charging = next;
     },
     press(code: string) {
+      if (code === "TinyExit" && tinyLive) {
+        tinyLive = false;
+        clearKeys();
+        padPrev = readPad()?.pressed ?? [];
+        togglePause(false);
+        return;
+      }
+      if (tinyLive && code !== "SoundToggle") return;
+      if (code === "TinyOpen" || (code === "KeyE" && !paused && atTinyVenue())) {
+        openTiny();
+        return;
+      }
       if (code === "ShopClose") {
         shopOpen = false;
         push(hud());
@@ -3972,7 +4072,7 @@ export function startSackV2(
       pulses.set(code, 12);
     },
     toggleNight() {
-      cycleLight();
+      if (!tinyLive) cycleLight();
     },
     setPos(x: number, z: number, yaw?: number) {
       this.setShot({ x, z, yaw });
@@ -4003,12 +4103,9 @@ export function startSackV2(
       if (opts.dialogue != null) dialogue = opts.dialogue;
       if (opts.carrying != null) carrying = opts.carrying;
       if (opts.delivered != null) delivered = opts.delivered;
-      if (opts.golden) {
-        golden = true;
-        night = false;
-      } else if (opts.night != null) {
-        night = opts.night;
-        golden = false;
+      if (opts.golden || opts.night != null) {
+        cityClock.skip(opts.golden ? "golden" : opts.night ? "night" : "day");
+        syncLight();
       }
       if (opts.facing) facing = opts.facing;
       foodReceiver.reset();
@@ -4122,6 +4219,7 @@ export function startSackV2(
           heading: host.userData.heading as number | undefined,
           face: mesh.userData.face as Facing | undefined,
           pose: mesh.userData.pose as string | undefined,
+          stride: strideSoles(mesh.geometry),
           src: image?.currentSrc || image?.src || "",
           loaded: Boolean(image?.complete && image.naturalWidth),
           visible: mesh.visible && host.parent?.visible !== false,
@@ -4310,6 +4408,12 @@ export function startSackV2(
         up: { x: r(camera.up.x), y: r(camera.up.y), z: r(camera.up.z) },
         place,
       };
+    },
+    routines: cityClock.snapshot,
+    lunch: lunch.state,
+    venueLife: () => venueLife.state(),
+    benchLine() {
+      return world.benchChat.line();
     },
     peds() {
       return world.pedestrians.map((ped) => ({

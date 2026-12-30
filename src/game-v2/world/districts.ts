@@ -201,20 +201,24 @@ function bowling(
   walk(parent, 92, -11.2, 6, 7.2);
 
   const h = 5.4;
+  // Cut away the entrance only for the dedicated lane camera.
+  const entry = new THREE.Group();
+  entry.name = "901-bowl-entrance";
+  parent.add(entry);
   box(0.45, h, 16.4, x - 9, h / 2, z, brick, parent);
   box(0.45, h, 16.4, x + 9, h / 2, z, brick, parent);
   box(18.4, h, 0.45, x, h / 2, z - 8, brick, parent);
-  box(7.6, h, 0.4, x - 5.2, h / 2, z + 8, brick, parent);
-  box(7.6, h, 0.4, x + 5.2, h / 2, z + 8, brick, parent);
+  box(7.6, h, 0.4, x - 5.2, h / 2, z + 8, brick, entry);
+  box(7.6, h, 0.4, x + 5.2, h / 2, z + 8, brick, entry);
   box(18.6, 0.28, 16.8, x, 5.5, z, brick, parent);
   box(18.4, 0.16, 0.16, x, 5.35, z + 8.2, pink, parent);
-  box(0.14, 3.4, 0.14, x - 1.35, 2.4, z + 8.25, pink, parent);
-  box(0.14, 3.4, 0.14, x + 1.35, 2.4, z + 8.25, pink, parent);
+  box(0.14, 3.4, 0.14, x - 1.35, 2.4, z + 8.25, pink, entry);
+  box(0.14, 3.4, 0.14, x + 1.35, 2.4, z + 8.25, pink, entry);
   const face = sign("901", "BOWL", "#ff4fd8", "#7af0ff");
   glow.push(face);
   const board = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 3), face);
   board.position.set(x, 4.15, z + 8.35);
-  parent.add(board);
+  entry.add(board);
   const glass = new THREE.MeshStandardMaterial({
     color: 0x163044,
     transparent: true,
@@ -226,7 +230,7 @@ function bowling(
     emissiveIntensity: 0.25,
   });
   glow.push(glass);
-  box(2.5, 2.6, 0.06, x, 1.7, z + 8.15, glass, parent);
+  box(2.5, 2.6, 0.06, x, 1.7, z + 8.15, glass, entry);
 
   solid(solids, x - 9, x - 1.3, z + 7.6, z + 8.4);
   solid(solids, x + 1.3, x + 9, z + 7.6, z + 8.4);
@@ -235,6 +239,9 @@ function bowling(
   solid(solids, x + 8.6, x + 9.2, z - 8, z + 8);
 
   const floor = new THREE.MeshStandardMaterial({ color: 0x241820, roughness: 0.8 });
+  const apron = box(16.4, 0.08, 4.8, x, 0.08, z + 9.6, floor, parent);
+  apron.name = "901-bowl-camera-floor";
+  apron.visible = false;
   box(16.4, 0.08, 14.4, x, 0.08, z, floor, parent);
   addGround({ minX: x - 8.2, maxX: x + 8.2, minZ: z - 7.2, maxZ: z + 7.6, y: 0.12 });
   const lane = new THREE.MeshStandardMaterial({ color: 0xc9844a, roughness: 0.24 });
@@ -268,12 +275,12 @@ function bowling(
       for (let row = 0; row < 4; row++)
         for (let col = 0; col <= row; col++) {
           const pin = new THREE.Mesh(shape, pinMat);
+          if (i === 1) pin.name = "lane-two-pin";
           pin.position.set(lx + (col - row / 2) * 0.25, 0.16, z - 5.3 - row * 0.25);
           parent.add(pin);
           const band = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.055, 10), bandMat);
-          band.position.copy(pin.position);
-          band.position.y += 0.35;
-          parent.add(band);
+          band.position.y = 0.35;
+          pin.add(band);
         }
   }
   const seat = new THREE.MeshStandardMaterial({ color: 0x8e2438, roughness: 0.6 });
@@ -386,18 +393,19 @@ function trucks(
   solid(solids, 59.3, 60.6, 23.3, 23.9);
   for (const x of [62, 70, 78]) lamp(x, 3.4, 24, 0xffb45a, parent, lamps);
   const table = new THREE.MeshStandardMaterial({ color: 0x6a4328, roughness: 0.75 });
-  for (const tx of [66, 74]) {
+  for (const tx of [66, 74, 80]) {
     box(2.4, 0.08, 1.1, tx, 0.78, 18.5, table, parent);
     box(0.12, 0.7, 0.12, tx - 1, 0.4, 18.1, table, parent);
     box(0.12, 0.7, 0.12, tx + 1, 0.4, 18.1, table, parent);
     box(0.12, 0.7, 0.12, tx - 1, 0.4, 18.9, table, parent);
     box(0.12, 0.7, 0.12, tx + 1, 0.4, 18.9, table, parent);
-    solid(solids, tx - 1.3, tx + 1.3, 17.9, 19.1);
+    solids.push({ minX: tx - 1.3, maxX: tx + 1.3, minZ: 17.9, maxZ: 19.1, cameraBlock: false });
   }
-  const menu = sign("MENU", "EAT", "#ffb45a", "#f4efe4");
+  const menu = sign("901 EATS", "ORDER AT WINDOW", "#ffb45a", "#f4efe4");
   glow.push(menu);
   const menuBoard = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.4), menu);
   menuBoard.position.set(84, 2.2, 24);
+  menuBoard.rotation.y = Math.PI;
   parent.add(menuBoard);
   box(
     0.12,
@@ -409,11 +417,38 @@ function trucks(
     new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 }),
     parent,
   );
-  for (let i = 0; i < 8; i++) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), warm);
-    bulb.position.set(60 + i * 3.2, 3.6, 21);
+  // A sagging strand above the queue. Shared materials batch with the
+  // deck at startup, and use the existing amber lamps after sunset.
+  const iron = new THREE.MeshStandardMaterial({ color: 0x312529, roughness: 0.75 });
+  for (const x of [60.5, 83]) {
+    box(0.105, 4.65, 0.105, x, 2.325, 21, iron, parent);
+    box(0.42, 0.55, 0.42, x, 0.275, 21, iron, parent);
+    solid(solids, x - 0.2, x + 0.2, 20.8, 21.2);
+  }
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const u = i / 24;
+    const x = 60.5 + u * 22.5,
+      y = 4.55 - 2.55 * u * (1 - u);
+    points.push(new THREE.Vector3(x, y, 21));
+    if (i % 2 === 0) continue;
+    box(0.05, 0.16, 0.05, x, y - 0.08, 21, iron, parent);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.084, 9, 7), warm);
+    bulb.position.set(x, y - 0.19, 21);
     parent.add(bulb);
   }
+  parent.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.016, 5, false),
+      iron,
+    ),
+  );
+  // Screen the empty back edge of the lot. Leave both side aisles open.
+  const wall = surface("/game-v2/materials/brick.jpg", 7, 1.5, 0.88, 0x99604b);
+  box(26, 2.15, 0.23, 72, 1.075, 32.4, wall, parent);
+  box(26, 0.14, 0.34, 72, 2.16, 32.4, iron, parent);
+  solid(solids, 59, 85, 32.25, 32.55);
+  for (const x of [61, 67, 74, 82, 86]) streetTree(x, 34, parent, 1.12);
 }
 
 function meet(

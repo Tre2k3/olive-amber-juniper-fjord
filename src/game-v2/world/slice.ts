@@ -34,6 +34,7 @@ import {
 } from "./kits/props";
 import { addGround, clearGround } from "./ground";
 import { characterMaterial, footMarker, plantFeet, solePlane, solidCutout } from "./feet";
+import { buildBenchChat } from "./bench-chat";
 import { buildDistricts, type DistrictAnchors } from "./districts";
 import { buildHaunt, type HauntWorld } from "./haunt";
 import { buildGoal } from "./kits/hoop";
@@ -59,6 +60,7 @@ export type SliceWorld = {
   scene: THREE.Scene;
   /** One-of-each cast: claim a pedestrian look; null when everyone is already placed. */
   claimPedestrian: (asset: Spawnable) => Spawnable | null;
+  gatherAtMarquee: (near: boolean) => void;
   /** The six courtside fans, reserved before anyone else is placed. */
   courtFanCast: Spawnable[];
   solids: Record<"street" | "home" | "hq" | "haunt", Solid[]>;
@@ -95,6 +97,7 @@ export type SliceWorld = {
   skyNight: THREE.Texture;
   counterPack: THREE.Object3D;
   figureMats: THREE.MeshBasicMaterial[];
+  benchChat: ReturnType<typeof buildBenchChat>;
   districts: DistrictAnchors;
 };
 
@@ -624,45 +627,11 @@ export function buildSlice(): SliceWorld {
     ped.male01,
     ped.female01,
   ].map((a) => claim(a)!);
-  function route(
-    pts: { x: number; z: number }[],
-    towardEnd: boolean,
-    speed: number,
-    phase: number,
-  ) {
-    return { pts, i: towardEnd ? 1 : 0, dir: towardEnd ? 1 : -1, speed, phase, wait: 0 };
-  }
-  // Three people walking the north sidewalk. Everyone else is posted up.
-  const walkerA = spawnCourtActor(claim(ped.male01)!, -14, 6.38, exterior);
-  walkerA.userData.route = route(
-    [
-      { x: -20, z: 6.38 },
-      { x: -4, z: 6.38 },
-    ],
-    true,
-    1.15,
-    0,
-  );
-  const walkerB = spawnCourtActor(claim(ped.female02)!, -8, 6.38, exterior);
-  walkerB.userData.route = route(
-    [
-      { x: -16, z: 6.38 },
-      { x: 2, z: 6.38 },
-    ],
-    true,
-    1.05,
-    0.45,
-  );
-  const walkerC = spawnCourtActor(claim(ped.female04)!, -2, 6.38, exterior);
-  walkerC.userData.route = route(
-    [
-      { x: -10, z: 6.38 },
-      { x: 8, z: 6.38 },
-    ],
-    false,
-    1.1,
-    0.2,
-  );
+  // Walking routes and breaks are assigned by streetDay; reserve the right
+  // people explicitly so a change to the queue can't swap out their routines.
+  const walkerA = spawnCourtActor(claim(ped.male03)!, -14, 6.22, exterior);
+  const walkerB = spawnCourtActor(claim(ped.female04)!, -8, 6.87, exterior);
+  const walkerC = spawnCourtActor(claim(ped.male05)!, -2, 5.63, exterior);
   const talkA = spawnCourtActor(claim(ped.female01)!, 2.4, 6.55, exterior);
   talkA.userData.idle = true;
   const talkB = spawnCourtActor(claim(ped.male02)!, 3.85, 6.55, exterior);
@@ -821,6 +790,7 @@ export function buildSlice(): SliceWorld {
   picketFence(22.2, 9.45, 2.4, exterior);
   picketFence(48.2, 9.15, 2.2, exterior);
   bench(8.4, 8.15, Math.PI, exterior);
+  const benchChat = buildBenchChat(exterior, streetSolids, figureMats);
   planter(5.5, 8.2, exterior);
   box(
     3.4,
@@ -1080,6 +1050,11 @@ export function buildSlice(): SliceWorld {
     exterior.add(logo);
   }
   addGround({ minX: courtX - 11, maxX: courtX + 11, minZ: courtZ - 7, maxZ: courtZ + 7, y: 0.06 });
+  // Match the two raised asphalt walks outside the playing surface in dress901Court.
+  for (const side of [-1, 1]) {
+    const x = courtX + side * 12.45;
+    addGround({ minX: x - 1.15, maxX: x + 1.15, minZ: courtZ - 8.3, maxZ: courtZ + 8.3, y: 0.08 });
+  }
   const fence = paintedChainLink(chainMat());
   box(22.4, 2.6, 0.08, courtX, 1.3, courtZ - 7.1, fence, exterior);
   box(9.2, 2.6, 0.08, courtX - 6.4, 1.3, courtZ + 7.1, fence, exterior);
@@ -1485,7 +1460,20 @@ export function buildSlice(): SliceWorld {
       one.userData.partner = two;
       two.userData.partner = one;
     }
+    return [one, two] as const;
   };
+  // Reserve the front-row pair before the shared cast fills the rest of the block.
+  const [lavenderFan, yellowFan] = chat(P.male23, P.female21, 69.85, -61.75, 0.95, 0.35);
+  function local(asset: Spawnable, x: number, z: number) {
+    const person = stand(asset, x, z);
+    if (person) person.userData.idle = false;
+  }
+  local(P.male21, 78.45, -26);
+  local(P.female19, -5, -65.38);
+  local(P.male22, 66.25, -48.25);
+  local(P.female20, 20, -7.35);
+  local(P.female18, 19, -6.35);
+  local(P.male20, 61.5, -59.48);
   // The HQ line along the velvet rope, east of the door.
   for (const [i, who] of [P.male06, P.female06, P.male04, P.female01, P.male05].entries())
     stand(who, hqX + 3.9 + i * 1.15, frontZ + 2.75);
@@ -1493,42 +1481,39 @@ export function buildSlice(): SliceWorld {
   // Beale: knots of people outside the shops.
   chat(P.male05, P.female06, 52.2, -61.35);
   chat(P.female04, P.male01, 64.4, -61.3);
-  chat(P.male02, P.female03, 73.2, -61.4, 0.8, 0.25);
+  const [eastLead, eastFriend] = chat(P.male02, P.female03, 77, -61.25, 0.9, 0.28);
+  // Pairs advance in single file, leaving Benji an aisle under the sign. Reuse
+  // the sidewalk gait and steering, but hold each stop until proximity changes.
+  function guest(ped: THREE.Group | null, x: number, z: number, delay: number) {
+    if (!ped) return null;
+    const { x: homeX, z: homeZ } = ped.position;
+    const path = {
+      pts: [{ x: homeX, z: homeZ }, { x, z }],
+      i: 0, dir: 1, phase: homeX, speed: 1.25, wait: Infinity, stopSeconds: Infinity,
+    };
+    ped.userData.idle = false;
+    ped.userData.route = path;
+    return (near: boolean) => {
+      path.i = near ? 1 : 0;
+      path.wait = near ? delay : 1 - delay;
+    };
+  }
+  const guests = [
+    guest(yellowFan, 73.05, -61.15, 0),
+    guest(lavenderFan, 72, -61.72, 0.46),
+    guest(eastLead, 74.94, -61.38, 0.29),
+    guest(eastFriend, 75.85, -60.98, 0.78),
+  ];
+  const gatherAtMarquee = (near: boolean) => {
+    for (const depart of guests) depart?.(near);
+  };
   stand(P.male06, 58.6, -61.45);
   // Riverfront: couples at the rail and two more on the promenade.
   chat(P.female05, P.male07, -30.5, -65.35, 0.75, 0);
   chat(P.male01, P.female04, 10.5, -65.35, 0.75, 0);
-  pace(
-    P.female01,
-    -34,
-    -63.4,
-    [
-      { x: -40, z: -63.4 },
-      { x: 18, z: -63.4 },
-    ],
-    0.7,
-  );
-  pace(
-    P.male03,
-    14,
-    -64.6,
-    [
-      { x: 22, z: -64.6 },
-      { x: -24, z: -64.6 },
-    ],
-    0.78,
-  );
-  // New cast out walking: grandpa and the church lady on the home block, the nurse heading home downtown.
-  pace(
-    P.male07,
-    -18,
-    5.4,
-    [
-      { x: -42, z: 5.4 },
-      { x: 36, z: 5.4 },
-    ],
-    0.5,
-  );
+  local(P.female16, -34, -63.45);
+  local(P.male19, 14, -63.55);
+  local(P.female17, -18, 5.52);
   pace(
     P.female05,
     20,
@@ -1655,6 +1640,7 @@ export function buildSlice(): SliceWorld {
   return {
     scene,
     claimPedestrian: claim,
+    gatherAtMarquee,
     courtFanCast,
     solids: { street: streetSolids, home: homeSolids, hq: hqSolids, haunt: hauntSolids },
     exterior,
@@ -1690,6 +1676,7 @@ export function buildSlice(): SliceWorld {
     skyNight,
     counterPack,
     figureMats,
+    benchChat,
     districts,
   };
 }

@@ -2,6 +2,9 @@ export type Facing = "front" | "back" | "left" | "right";
 
 export type Place = "street" | "home" | "hq" | "court" | "haunt";
 
+/** Beale Street's LIVE storefront and its minimap pin share a sidewalk anchor. */
+export const TINY_VENUE = { x: 74, z: -60 } as const;
+
 export type Solid = {
   minX: number;
   maxX: number;
@@ -29,12 +32,15 @@ export type HudState = {
   charge: number;
   night: boolean;
   golden: boolean;
+  minute: number;
+  localPortrait?: string;
   made: number;
   taken: number;
   activity?: "race" | "bowl" | "fish";
   fishing?: FishHud | null;
   paused?: boolean;
   muted?: boolean;
+  tiny?: { open: boolean; near: boolean; volume: number };
   bowl?: { frames: FrameBox[]; score: number; best: number; standing: number } | null;
   veli?: { near: boolean; open: boolean; serving: number; order: string; price: number };
   foodCourt?: { open: "brothers" | "catch901" | null; serving: "brothers" | "catch901" | null; left: number; order: string; near: boolean; activeBrother: number; nextBrother: number };
@@ -73,4 +79,3 @@ export type V2Public = {
   /** Standing view, or `${facing}-walk` while a stride sheet is showing. */
   pose: string;
 };
-

@@ -8,3 +8,77 @@
   .memphis-hud [data-testid="interaction-prompt"] { top: 6.5rem; }
   .memphis-hud [data-testid="court-score"] { top: 9.25rem; }
 }
+
+/* Keep the clock and Respect visible when the mission wraps onto two lines. */
+@media (max-width: 639px) {
+  .memphis-hud .hud-wallet { max-width: none; gap: 4px; }
+  .memphis-hud .hud-chip { padding: 3px 7px; }
+  .memphis-hud .hud-chip > :last-child { font-size: 14px; }
+  .memphis-hud .hud-wallet > :nth-child(2) { white-space: nowrap; font-size: 10px; gap: 4px; padding: 3px 7px; }
+  .memphis-hud .hud-objective { left: 12px; top: 86px; width: calc(100% - 98px); padding: 5px 8px; }
+  .memphis-hud .hud-objective > :first-child { display: none; }
+  .memphis-hud .hud-objective > :nth-child(2) { margin: 0; font-size: 12px; }
+  .memphis-hud button[aria-label="Pause"] { top: 86px; min-height: 40px; }
+  .memphis-hud .hud-wallet > :nth-child(3) { position: absolute; top: 0; left: calc(100% + 4px); }
+}
+@media (max-width: 639px) and (max-height: 700px) {
+  .memphis-hud .hud-objective { display: none; }
+  .memphis-hud button[aria-label="Pause"] { top: 10px; }
+}
+/* Landscape phones still need the time, talk and movement controls. */
+@media (min-width: 640px) and (pointer: coarse) {
+  .memphis-hud .hud-stick { display: block; }
+  .memphis-hud .hud-buttons { display: flex; }
+  .memphis-hud .hud-keys { display: none; }
+  .memphis-hud .hud-minimap { bottom: 9rem; width: 118px; }
+}
+@media (min-width: 640px) and (max-height: 560px) and (pointer: coarse) {
+  .memphis-hud .hud-wallet { gap: 4px; }
+  .memphis-hud .hud-chip { padding: 3px 7px; }
+  .memphis-hud .hud-chip > :last-child { font-size: 14px; }
+  .memphis-hud .hud-minimap { width: 100px; bottom: 8.5rem; padding: 4px; }
+  .memphis-hud .hud-minimap > :first-child { display: none; }
+  .memphis-hud .hud-buttons { gap: 5px; bottom: 12px; }
+  .memphis-hud .hud-buttons button { width: 46px; height: 46px; }
+  .memphis-hud .hud-objective { width: min(45vw, 24rem); right: 94px; padding: 4px 8px; }
+  .memphis-hud .hud-objective > :first-child { display: none; }
+  .memphis-hud .hud-objective > :nth-child(2) { margin: 0; font-size: 12px; }
+  .memphis-hud button[aria-label="Pause"] { top: 10px; min-height: 42px; }
+  .memphis-hud .hud-dialogue { width: min(64vw, 480px); padding: 4px 8px; bottom: 12px; }
+  .memphis-hud .hud-dialogue img { height: 48px; }
+  .memphis-hud:has(.hud-dialogue) [data-testid="interaction-prompt"]:not(button) { display: none; }
+  .memphis-hud .hud-court-controls { left: 138px; right: 76px; bottom: 8px; justify-content: center; }
+}
+
+/* Keep the center free for the vendor, customer and handoff on phones. */
+@media (max-width: 639px) {
+  .memphis-hud [data-testid="veli-tv-controls"] {
+    top: 80px; padding: 0 4px; max-width: calc(100% - 100px);
+  }
+  .memphis-hud [data-testid="veli-tv-controls"] > p:first-child { display: none; }
+  .memphis-hud:has([data-testid="veli-tv-controls"]) .hud-objective { display: none; }
+  .memphis-hud[data-counter] [data-testid="interaction-prompt"] {
+    top: 132px; padding: 5px 8px; font-size: 12px;
+  }
+}
+
+/* Leave the lane visible between the score strip and the controls. */
+.memphis-hud:has([data-testid="bowl-board"]) {
+  .hud-wallet, .hud-minimap, .hud-keys { display: none; }
+  [data-testid="bowl-board"] { top: 8px; width: min(95%, 560px); }
+  [data-testid="bowl-board"] > div { flex: 1; min-width: 0; }
+  [data-testid="bowl-board"] > div:last-child { flex: none; margin-left: 3px; padding-left: 4px; }
+  [aria-label="Pause"] { top: 77px; }
+  [data-testid="interaction-prompt"] { top: auto; bottom: 14px; font-size: 12px; }
+}
+@media (max-width: 639px), (pointer: coarse) and (orientation: portrait) {
+  .memphis-hud:has([data-testid="bowl-board"]) [data-testid="interaction-prompt"] {
+    bottom: auto; top: 76px; left: 10px; right: 84px; padding: 5px 12px;
+    transform: none; border-radius: 12px;
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) {
+  .memphis-hud:has([data-testid="bowl-board"]) [data-testid="interaction-prompt"] {
+    max-width: 56vw;
+  }
+}

@@ -1,7 +1,8 @@
 import { ShopPanel } from "./ShopPanel";
+import { TinyLive } from "./TinyLive";
 import { useEffect, useState, type PointerEvent } from "react";
 import { exportSave, importSave } from "../core/persistence";
-import type { HudState } from "../core/types";
+import { TINY_VENUE, type HudState } from "../core/types";
 import { characters } from "../assets/characters";
 import "./hud.css";
 import { FOOD_VENDORS, type FoodVendor } from "../play/food-court";
@@ -55,9 +56,19 @@ export function Hud({
   // first client render must match it (rendering controls immediately caused React #418).
   const [touchUi, setTouchUi] = useState(false);
   useEffect(() => setTouchUi(touchDevice() || mouseControlsEnabled()), []);
+  if (state.tiny?.open)
+    return (
+      <TinyLive
+        muted={!!state.muted}
+        volume={state.tiny.volume}
+        onMute={() => action("SoundToggle")}
+        onExit={() => action("TinyExit")}
+      />
+    );
   return (
     <div
       className="memphis-hud pointer-events-none absolute inset-0 text-[#f4efe4]"
+      data-counter={state.veli?.near || state.foodCourt?.near || undefined}
       style={{ fontFamily: "DM Sans, sans-serif" }}
     >
       {state.veli?.open && <VeliMenu action={action} />}
@@ -100,7 +111,7 @@ export function Hud({
           <span className="inline-block h-2 w-2 rounded-full bg-[#39ff14] shadow-[0_0_6px_#39ff14]" />
           <span className="font-medium">{locationLine(state)}</span>
           <span className="text-[10px] font-semibold tracking-[0.18em] text-[#e0b33a]">
-            {state.night ? "NIGHT" : state.golden ? "GOLDEN" : "DAY"}
+            {state.night ? "NIGHT" : state.golden ? "GOLDEN" : state.minute < 720 ? "MORNING" : "DAY"}
           </span>
           <span className="text-[#f4efe499]">{clockFor(state)}</span>
         </div>
@@ -119,7 +130,7 @@ export function Hud({
         </div>
         <Mini state={state} />
       </div>
-      {!state.veli?.near && !state.foodCourt?.near && state.activity !== "race" && (
+      {!state.veli?.near && !state.foodCourt?.near && !state.bowl && state.activity !== "race" && (
         <Objective state={state} />
       )}
       {state.activity === "race" && (
@@ -131,11 +142,12 @@ export function Hud({
       {state.dialogue && (
         <Dialogue
           line={padify(state.dialogue, state.gamepad)}
+          localPortrait={state.localPortrait}
           brother={state.foodCourt?.activeBrother}
         />
       )}
       {state.shopOpen && <ShopPanel onClose={() => action("ShopClose")} />}
-      {state.paused && <PauseMenu muted={!!state.muted} action={action} />}
+      {state.paused && <PauseMenu muted={!!state.muted} showTiny={!!state.tiny} action={action} />}
       {!state.paused && (
         <button
           type="button"
@@ -171,12 +183,23 @@ export function Hud({
           />
         </div>
       )}
-      {state.prompt && (
+      {state.tiny?.near && !state.paused ? (
+        <button
+          type="button"
+          data-testid="interaction-prompt"
+          onClick={() => action("TinyOpen")}
+          className="pointer-events-auto absolute left-1/2 top-[12.5rem] min-h-11 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#ff61ae] bg-[#210d2ff5] px-4 py-2 text-sm font-semibold sm:top-auto sm:bottom-8"
+        >
+          <PromptLabel text={state.prompt} pad={state.gamepad} />
+        </button>
+      ) : state.prompt && (
         <div
           data-testid="interaction-prompt"
           className={`absolute left-3 right-3 top-[12.5rem] rounded-full border border-[#e0b33a] bg-[#0d0d0df2] px-4 py-2 text-center text-sm sm:right-auto ${state.basketball ? "sm:top-32 sm:left-3 sm:translate-x-0" : "sm:bottom-8 sm:top-auto sm:left-1/2 sm:-translate-x-1/2"}`}
         >
-          <PromptLabel text={state.prompt} pad={state.gamepad} />
+          {state.bowl && touchUi && state.prompt.includes("A/D aim") ?
+            "Stick to aim · Hold ROLL, release on the swing · E exits" :
+            <PromptLabel text={state.prompt} pad={state.gamepad} />}
         </div>
       )}
       {state.place === "court" && (
@@ -190,7 +213,7 @@ export function Hud({
         </div>
       )}
       {state.place === "court" && (
-        <div className="pointer-events-auto absolute bottom-36 left-3 flex max-w-[calc(100vw-6rem)] flex-wrap gap-1 sm:bottom-16 sm:left-48 sm:max-w-none">
+        <div className="hud-court-controls pointer-events-auto absolute bottom-36 left-3 flex max-w-[calc(100vw-6rem)] flex-wrap gap-1 sm:bottom-16 sm:left-48 sm:max-w-none">
           {[
             ["HALF 2v2", "KeyG"],
             ["FULL 2v2", "KeyH"],
@@ -219,11 +242,11 @@ export function Hud({
       )}
       {touchUi && (
         <>
-          <div className="pointer-events-auto absolute bottom-4 left-4 h-28 w-28 sm:hidden">
+          <div className="hud-stick pointer-events-auto absolute bottom-4 left-4 h-28 w-28 sm:hidden">
             <Stick />
           </div>
-          <div className="pointer-events-auto absolute bottom-4 right-4 flex flex-col gap-2 sm:hidden">
-            <Round label="N" onPointerDown={night} />
+          <div className="hud-buttons pointer-events-auto absolute bottom-4 right-4 flex flex-col gap-2 sm:hidden">
+            {!state.bowl && <Round label="N" onPointerDown={night} />}
             <Round label="E" onPointerDown={() => action("KeyE")} />
             {state.place === "court" && !state.basketball && (
               <>
@@ -241,7 +264,7 @@ export function Hud({
           </div>
         </>
       )}
-      <div className="absolute bottom-3 right-4 hidden text-[11px] tracking-wide text-[#f4efe4aa] sm:block">
+      <div className="hud-keys absolute bottom-3 right-4 hidden text-[11px] tracking-wide text-[#f4efe4aa] sm:block">
         {state.activity === "race"
           ? state.gamepad
             ? "Left stick steer · up gas · down brake · X drift · A exit"
@@ -277,7 +300,7 @@ function Log({ state }: { state: HudState }) {
   );
 }
 
-function Dialogue({ line, brother = 0 }: { line: string; brother?: number }) {
+function Dialogue({ line, brother = 0, localPortrait }: { line: string; brother?: number; localPortrait?: string }) {
   const [name, text] = line.includes(" — ") ? line.split(" — ") : ["", line];
   const portrait = name.startsWith("Brotherz")
     ? `/game-v2/vendors/food-court/brother-${brother + 1}.png`
@@ -297,8 +320,8 @@ function Dialogue({ line, brother = 0 }: { line: string; brother?: number }) {
                   ? characters.strike.views.front.src
                   : characters.benji.views.front.src;
   return (
-    <div className="absolute bottom-40 left-1/2 flex w-[min(94vw,520px)] -translate-x-1/2 items-center gap-3 rounded-md border border-[#e0b33a] bg-[#0d0d0df2] px-3 py-3 sm:bottom-20">
-      <img src={portrait} alt="" className="h-16 w-12 shrink-0 object-contain object-bottom" />
+    <div className="hud-dialogue absolute bottom-40 left-1/2 flex w-[min(94vw,520px)] -translate-x-1/2 items-center gap-3 rounded-md border border-[#e0b33a] bg-[#0d0d0df2] px-3 py-3 sm:bottom-20">
+      <img src={localPortrait ?? portrait} alt="" className="h-16 w-12 shrink-0 object-contain object-bottom" />
       <div>
         {name && (
           <div className="text-[11px] tracking-[0.18em] text-[#e0b33a]">{name.toUpperCase()}</div>
@@ -336,6 +359,8 @@ function Mini({ state }: { state: HudState }) {
         <circle cx={state.x + 60} cy={state.z + 180} r="3" fill="#39ff14" />
       </svg>
     );
+  const mapX = (x: number) => Math.max(4, Math.min(96, ((x + 80) / 190) * 100));
+  const mapY = (z: number) => Math.max(4, Math.min(66, ((30 - z) / 130) * 70));
   const x =
     state.place === "home"
       ? 28
@@ -343,11 +368,11 @@ function Mini({ state }: { state: HudState }) {
         ? 55
         : state.place === "haunt"
           ? 18
-          : Math.max(4, Math.min(96, ((state.x + 80) / 190) * 100));
+          : mapX(state.x);
   const y =
     state.place === "home" || state.place === "hq" || state.place === "haunt"
       ? 34
-      : Math.max(4, Math.min(66, ((30 - state.z) / 130) * 70));
+      : mapY(state.z);
   return (
     <svg viewBox="0 0 100 70" className="mt-1 h-16 w-full">
       <rect width="100" height="70" fill="#1a1c1b" />
@@ -359,6 +384,15 @@ function Mini({ state }: { state: HudState }) {
       <rect x="58" y="8" width="14" height="8" fill="#ffb45a" />
       <rect x="14" y="36" width="12" height="6" fill="#ff4d4d" />
       <rect x="4" y="58" width="70" height="6" fill="#1c4d6e" />
+      <g
+        transform={`translate(${mapX(TINY_VENUE.x)} ${mapY(TINY_VENUE.z)})`}
+        role="img"
+        aria-label="Tiny live on Beale Street"
+      >
+        <title>Tiny live on Beale Street</title>
+        <circle r="7" fill="#270d38" stroke="#ff61ae" strokeWidth="1.5" />
+        <path fill="#fff2df" d="M-1-5 4-3V-1L1-2V2A2.6 2 0 1 1-1 0Z" />
+      </g>
       <circle cx={x} cy={y} r="3" fill="#39ff14" />
     </svg>
   );
@@ -640,7 +674,11 @@ function BowlBoard({ bowl }: { bowl: NonNullable<HudState["bowl"]> }) {
   );
 }
 
-function PauseMenu({ muted, action }: { muted: boolean; action: (code: string) => void }) {
+function PauseMenu({ muted, showTiny, action }: {
+  muted: boolean;
+  showTiny: boolean;
+  action: (code: string) => void;
+}) {
   const rows: [string, string][] = [
     ["WASD / Arrows", "move · Shift run"],
     ["E", "interact · talk · pick up · cast / hook"],
@@ -648,7 +686,7 @@ function PauseMenu({ muted, action }: { muted: boolean; action: (code: string) =
     ["G / H", "start a half / full 2v2 at the court"],
     ["F · C · V · L", "pass · cross · dunk · layup (2v2)"],
     ["B", "cycle court camera (Behind / Sideline / Baseline)"],
-    ["Q / R", "orbit camera · N day / night · X mute"],
+    ["Q / R", "orbit camera · N skip time · X mute"],
     ["Esc", "pause · leave a match"],
   ];
   return (
@@ -656,7 +694,7 @@ function PauseMenu({ muted, action }: { muted: boolean; action: (code: string) =
       data-testid="pause-menu"
       className="pointer-events-auto absolute inset-0 z-[60] flex items-center justify-center bg-[#05060aee]"
     >
-      <div className="w-[min(92vw,34rem)] rounded-xl border border-[#e0b33a66] bg-[#0b0b12] p-5 text-[#f4efe4] shadow-2xl">
+      <div className="max-h-[95dvh] w-[min(92vw,34rem)] overflow-y-auto rounded-xl border border-[#e0b33a66] bg-[#0b0b12] p-5 text-[#f4efe4] shadow-2xl">
         <div className="text-[11px] tracking-[0.3em] text-[#e0b33a]">$ACKRELIGIOUS · MEMPHIS</div>
         <div className="mt-1 text-2xl">Paused</div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -667,6 +705,16 @@ function PauseMenu({ muted, action }: { muted: boolean; action: (code: string) =
           >
             Resume
           </button>
+          {showTiny && (
+            <button
+              type="button"
+              data-testid="tiny-open"
+              onClick={() => action("TinyOpen")}
+              className="min-h-11 rounded-md border border-[#ff61ae] bg-[#280e30] px-3 py-2 text-sm font-semibold text-[#ffe2f1]"
+            >
+              ♪ Watch Tiny live on Beale
+            </button>
+          )}
           <button
             type="button"
             data-testid="save-export"
@@ -809,15 +857,23 @@ function PromptLabel({ text, pad }: { text: string; pad?: boolean }) {
 }
 
 function locationLine(state: HudState) {
+  if (state.tiny?.near) return "Beale Street - Memphis";
   if (state.place === "home") return "Benji Home - North Memphis";
   if (state.place === "hq") return "SackReligious HQ - Memphis";
   if (state.place === "court") return "901 Memphis - Courts";
   if (state.place === "haunt") return "Haunted House - 901";
   if (state.activity === "race") return "Nitro Circuit - The Strip";
+  if (state.z < -45 && state.x > 15) return "Beale Street - Memphis";
+  if (state.z < -61 && state.x <= 15) return "Riverfront - Memphis";
+  if (state.x >= 54 && state.x <= 78 && state.z < -10 && state.z >= -31)
+    return "901 Memphis - Courts";
+  if (state.x >= 56 && state.x < 84 && state.z > 14 && state.z < 30)
+    return "Food Court - Memphis";
   return "The Block - Memphis";
 }
 
-/** The clock the boards show for each lighting mode. */
 function clockFor(state: HudState) {
-  return state.night ? "10:35 PM" : state.golden ? "6:42 PM" : "2:15 PM";
+  const hour = Math.floor(state.minute / 60);
+  const minutes = String(state.minute % 60).padStart(2, "0");
+  return `${hour % 12 || 12}:${minutes} ${hour < 12 ? "AM" : "PM"}`;
 }

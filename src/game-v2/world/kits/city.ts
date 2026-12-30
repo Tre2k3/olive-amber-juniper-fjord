@@ -319,7 +319,9 @@ function skyline(parent: THREE.Object3D, solids: Solid[]) {
     [48, -74, 8, 8, 24, false],
     [62, -82, 12, 10, 48, true],
     [76, -76, 9, 8, 32, false],
-    [-6, -58, 8, 8, 36, true],
+    // Keep a camera-width apron behind the riverfront walk. The rear of
+    // this tower used to sit directly against the promenade at z=-62.
+    [-6, -51.5, 8, 8, 36, true],
   ];
   for (const [x, z, w, d, h, glassy] of row) {
     tower(parent, x, z, w, d, h, glassy);
@@ -679,7 +681,7 @@ export function buildDowntown(
   streetTree(22, eastWestZ - 6.2, parent, 0.8);
   streetTree(40, eastWestZ - 6.3, parent, 0.95);
   streetTree(58, eastWestZ - 6.15, parent, 0.85);
-  streetTree(72, eastWestZ - 6.25, parent, 0.78);
+  streetTree(69.15, eastWestZ - 5.85, parent, 0.78);
   for (const x of [26, 50, 68]) streetlight(x, eastWestZ - 6.05, parent, lamps);
 
   skyline(parent, solids);
