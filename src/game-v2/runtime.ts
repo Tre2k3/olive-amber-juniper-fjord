@@ -3096,6 +3096,11 @@ export function startSackV2(
     const playerMark = player.getObjectByName("foot-debug");
     if (playerMark) playerMark.visible = debug;
     applyBenji(facing);
+    const shadeLegs = avatar.geometry.hasAttribute("color");
+    if (avatarMat.vertexColors !== shadeLegs) {
+      avatarMat.vertexColors = shadeLegs;
+      avatarMat.needsUpdate = true;
+    }
     avatar.rotation.order = "YZX";
     avatar.rotation.x = 0;
     avatar.rotation.y = yawTo(avatar, camera.position);

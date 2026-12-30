@@ -23,11 +23,43 @@ const { stridePlane, stride, strideSoles } = await import(
   await compile("world/walking.ts", { three: import.meta.resolve("three") })
 );
 
+// Planting a single vertex isn't enough: a flattened or stretched sneaker can
+// still pass that check. Test each shoe's edges and diagonals up to the cuff.
+function checkShoes(mesh, label, size) {
+  const rest = mesh.getAttribute("position").clone();
+  const p = mesh.getAttribute("position");
+  const edges = [];
+  const measure = (points, a, b) =>
+    Math.hypot(points.getX(a) - points.getX(b), points.getY(a) - points.getY(b));
+  const index = mesh.getIndex().array;
+  const cuff = (46 * size.h) / size.pxH;
+  for (let i = 0; i < index.length; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = index[i + j],
+        b = index[i + ((j + 1) % 3)];
+      if (Math.max(rest.getY(a), rest.getY(b)) <= cuff + 1e-6)
+        edges.push([a, b, measure(rest, a, b)]);
+    }
+  }
+  assert.ok(edges.length > 0);
+  for (const speed of [0.35, 2.2, 12.4, 15]) {
+    for (let frame = 0; frame <= 48; frame++) {
+      stride(mesh, frame / 24, speed);
+      for (const [a, b, length] of edges)
+        assert.ok(Math.abs(measure(p, a, b) - length) < 1e-6, label + " warped a shoe");
+      const feet = strideSoles(mesh);
+      assert.equal(Math.min(...feet.map((foot) => foot.y)), 0, label + " lost ground contact");
+    }
+  }
+}
+
 const cast = [characters.benji, ...Object.values(characters.pedestrian)];
 for (const actor of cast) {
   for (const face of ["front", "back", "left", "right"]) {
     const label = actor.id + "/" + face;
-    const mesh = stridePlane(frameSize(actor, face), actor.id, face);
+    const size = frameSize(actor, face);
+    const mesh = stridePlane(size, actor.id, face);
+    if (actor === characters.benji) checkShoes(mesh, label, size);
     const p = mesh.getAttribute("position");
     const indices = mesh.getIndex().array;
     assert.ok(Math.max(...indices) < p.count && p.count === mesh.getAttribute("uv").count, label);
@@ -49,4 +81,8 @@ for (const actor of cast) {
     mesh.dispose();
   }
 }
-console.log("PASS:", cast.length, "walkers × four views, alternating lift, planted sole and side reach");
+console.log(
+  "PASS:",
+  cast.length,
+  "walkers × four views, alternating lift, planted sole and side reach",
+);

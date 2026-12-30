@@ -29,8 +29,8 @@ export function profileSign(id: string, face: Facing) {
 const joints = [0, 8, 14, 20, 26, 34, 46, 63, 80, 96, 112];
 const profiles: Record<string, [number[], number[]]> = {
   benji: [
-    [56, 56, 60, 69, 78, 82, 81, 79, 76, 72, 67],
-    [101, 101, 98, 89, 78, 70, 70, 70, 76, 80, 84],
+    [56, 56, 59, 70, 78, 82, 81, 79, 76, 72, 67],
+    [101, 101, 98, 91, 78, 69, 70, 70, 76, 80, 84],
   ],
   "ped-black-hoodie-man": [
     [66, 66, 71, 78, 79, 79, 79, 78, 75, 70, 65],
@@ -79,6 +79,7 @@ type Rig = {
   forward: number;
   length: number;
   soles: number[];
+  benji: boolean;
 };
 const rigs = new WeakMap<THREE.BufferGeometry, Rig>();
 
@@ -90,6 +91,7 @@ export function stridePlane(size: FittedFrame, id: string, face: Facing) {
   const center = size.pxW / 2 + size.centerPx;
   const sole = size.pxH - size.footPad;
   const forward = face === "left" ? -1 : face === "right" ? 1 : 0;
+  const benji = id === "benji";
   const profile = profiles[id]?.[forward === 1 ? 1 : 0];
   const sign = profileSign(id, face);
   const positions: number[] = [];
@@ -101,12 +103,13 @@ export function stridePlane(size: FittedFrame, id: string, face: Facing) {
   const split = id === "ped-sunset-skater" ? (face === "front" ? 10 : -6) : 0;
   function row(y: number, left: number, right: number, leg: number, first = false) {
     const i = positions.length / 3;
-    const ankle = THREE.MathUtils.clamp((hip - y) / (hip - 28), 0, 1);
-    const knee = Math.max(0, 1 - Math.abs(y - 69) / 41);
+    // Benji's high tops and turned-up cuffs form one rigid piece.
+    const cuff = benji ? 46 : 28;
+    const ankle = THREE.MathUtils.clamp((hip - y) / (hip - cuff), 0, 1);
+    const knee = benji ? 4 * ankle * (1 - ankle) : Math.max(0, 1 - Math.abs(y - 69) / 41);
     rows.push({ i, height: y, leg, ankle, knee });
     if (y === 0) soles.push(i);
-    const offset =
-      forward && profile ? forward * (id === "benji" && forward > 0 ? 3 : 19) * ankle : 0;
+    const offset = forward && profile ? forward * (benji && forward > 0 ? 3 : 19) * ankle : 0;
     for (const x of [left, right]) {
       positions.push((x - center + offset) * unit, y * unit, forward && leg < 0 ? -0.004 : 0);
       uvs.push(x / size.pxW, (size.footPad + y) / size.pxH);
@@ -137,6 +140,15 @@ export function stridePlane(size: FittedFrame, id: string, face: Facing) {
   const attr = new THREE.Float32BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute("position", attr);
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  if (benji && forward) {
+    // Both legs sample the same sneaker. Shade the far one as it passes
+    // behind the near leg so two white soles don't merge into one shape.
+    const colors = new Float32Array(positions.length).fill(1);
+    for (const { i, leg, ankle } of rows) {
+      if (leg < 0) colors.fill(1 - 0.26 * ankle, 3 * i, 3 * (i + 2));
+    }
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
   geometry.setIndex(indices);
   rigs.set(geometry, {
     rest: new Float32Array(positions),
@@ -144,8 +156,58 @@ export function stridePlane(size: FittedFrame, id: string, face: Facing) {
     forward: forward * sign,
     length: unit * 320,
     soles,
+    benji,
   });
   return geometry;
+}
+
+// Work in the approved 320-pixel silhouette. The support shoe stays flat.
+// The other heel peels up, swings under the knee, then levels before contact.
+function benjiStep(geometry: THREE.BufferGeometry, rig: Rig, phase: number, gait: number) {
+  const { rest, rows, forward } = rig;
+  const pos = geometry.getAttribute("position");
+  const unit = rig.length / 320;
+  const weight = THREE.MathUtils.smoothstep(gait, 0, 0.95);
+  const run = THREE.MathUtils.smoothstep(gait, 1.8, 12);
+  const wave = Math.sin(phase * Math.PI);
+  const travel = 1 - 2 * Math.abs((((phase % 2) + 2) % 2) - 1);
+  const rise = (wave * wave * (5 + 2 * run) - 3) * weight;
+  const tilt = (0.31 + run * 0.09) * weight;
+  const reach = (37 + run * 8) * weight;
+  const pitch = -forward * tilt * Math.abs(wave) * (0.7 - travel * Math.sign(wave));
+  const cos = Math.cos(pitch),
+    sin = Math.sin(pitch);
+  for (const { i, leg, ankle, knee, height } of rows) {
+    const swing = wave * leg > 0;
+    const lift = swing ? wave * wave : 0;
+    // Keep the support foot moving at constant speed; ease the free foot
+    // at the ends so it sweeps past the other shoe instead of lingering.
+    const foot = swing ? -Math.cos(phase * Math.PI) * leg : travel * leg;
+    const dx = forward
+      ? forward *
+        ((foot * reach - lift * 7 * weight) * ankle +
+          knee * (lift * 10 + 1.5) * weight +
+          (1 - ankle) * weight * 2.5 -
+          weight * travel * 5 * Math.max(0, 1 - Math.abs(height - 170) / 48))
+      : (-leg * ankle * (9 + lift * 3) - wave * (1 - ankle) * 3) * weight;
+    const dy = (1 - ankle) * rise + ankle * weight * lift * (forward ? 9 + run * 4 : 14 + run * 3);
+    for (let v = i; v < i + 2; v++) {
+      let x = rest[3 * v]!,
+        y = rest[3 * v + 1]!;
+      if (forward && swing && ankle > 0) {
+        // Rotate about the middle of the sole. Compensate for toe drop and
+        // blend rotation out in the shin so neither thigh tears at the hip.
+        const blend = ankle * ankle;
+        const pivot = y - 22 * unit;
+        const rx = (cos - 1) * x - sin * pivot;
+        const ry = sin * x + (cos - 1) * pivot + 34 * unit * Math.abs(sin);
+        x += blend * rx;
+        y += blend * ry;
+      }
+      pos.setXY(v, x + dx * unit, y + dy * unit);
+    }
+  }
+  pos.needsUpdate = true;
 }
 
 /** A phase unit is a single footfall. During the support half-cycle the
@@ -153,6 +215,7 @@ export function stridePlane(size: FittedFrame, id: string, face: Facing) {
 export function stride(geometry: THREE.BufferGeometry, phase: number, gait: number) {
   const rig = rigs.get(geometry);
   if (!rig) return;
+  if (rig.benji) return benjiStep(geometry, rig, phase, gait);
   const { rest, rows, forward, length } = rig;
   const wave = Math.sin(phase * Math.PI);
   const stride = THREE.MathUtils.clamp(gait / 0.85, 0.38, 1);
@@ -180,5 +243,18 @@ export function strideSoles(geometry: THREE.BufferGeometry) {
   const rig = rigs.get(geometry);
   if (!rig) return null;
   const pos = geometry.getAttribute("position");
-  return rig.soles.map((i) => ({ x: pos.getX(i) - rig.rest[i * 3]!, y: pos.getY(i) }));
+  return rig.soles.map((i) => {
+    // The card corners extend through transparent padding. A pitched shoe
+    // needs the point at the center of its sole, not a transparent corner.
+    if (rig.benji && rig.forward) {
+      const a = rig.rest[i * 3]!,
+        b = rig.rest[(i + 1) * 3]!;
+      const t = -a / (b - a);
+      return {
+        x: THREE.MathUtils.lerp(pos.getX(i), pos.getX(i + 1), t),
+        y: THREE.MathUtils.lerp(pos.getY(i), pos.getY(i + 1), t),
+      };
+    }
+    return { x: pos.getX(i) - rig.rest[i * 3]!, y: pos.getY(i) };
+  });
 }
