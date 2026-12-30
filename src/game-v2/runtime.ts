@@ -81,6 +81,7 @@ import { buildRaceCircuit, animateHauntAtmosphere } from "./world/activities";
 import { animateRiverfront, setRiverSky } from "./world/riverfront-production";
 import { animateHauntLibrary } from "./world/kits/haunt-library";
 import { characters, frameSize } from "./assets/characters";
+import { profileSign, stride, stridePlane, strideSoles } from "./world/walking";
 import {
   characterMaterial,
   footMarker,
@@ -511,6 +512,7 @@ export function startSackV2(
   let paused = false;
   let storePaused = false;
   let tinyLive = false;
+  let atMarquee = false;
   /** The HQ counter shop (real 10letters.store catalog). */
   let shopOpen = false;
   const SHOP_COUNTER = { x: -4.9, z: 4.15 };
@@ -592,31 +594,11 @@ export function startSackV2(
       if (face === facing) applyBenji(face);
     });
   }
-  // Walk cycle built from Benji's OWN sprite pixels (scripts/build-benji-strides.py):
-  // each view has two stride frames (one foot lifted / legs swung), so his look
-  // never changes. Frames share the standing canvas, so geometry stays put.
-  const strideFrames: Partial<
-    Record<Facing, [THREE.Texture | undefined, THREE.Texture | undefined]>
-  > = {};
-  const STRIDE_FILES: Record<Facing, [string, string]> = {
-    back: ["back-l", "back-r"],
-    front: ["front-l", "front-r"],
-    left: ["left-a", "left-b"],
-    right: ["right-a", "right-b"],
-  };
-  for (const face of Object.keys(STRIDE_FILES) as Facing[]) {
-    const pair: [THREE.Texture | undefined, THREE.Texture | undefined] = [undefined, undefined];
-    strideFrames[face] = pair;
-    STRIDE_FILES[face].forEach((name, i) => {
-      loader.load(`/game-v2/characters/benji/stride/${name}.png?v=1`, (tex) => {
-        solidCutout(tex);
-        pair[i] = tex;
-      });
-    });
-  }
   let glideX = 0;
   let glideZ = 0;
-  /** Distance walked. Stride sheets flip on this, not on a timer. */
+  let stepPhase = 0;
+  let stepSpeed = 0;
+  /** Ball-handling cadence. */
   let travel = 0;
 
   const lanes = productionLanes();
@@ -1829,6 +1811,7 @@ export function startSackV2(
       glideX = 0;
       glideZ = 0;
     }
+    const startX = player.position.x, startZ = player.position.z;
     if (place === "haunt") {
       // Substeps prevent sprinting across multiple risers or thin rail collisions.
       const count = Math.max(1, Math.ceil((Math.hypot(glideX, glideZ) * dt) / 0.09));
@@ -1898,6 +1881,11 @@ export function startSackV2(
       }
       resolve(player.position, 0.34, zone.solids, zone.ox, zone.oz);
     }
+    // Advance only by actual movement after collision resolution. Cap cadence
+    // for arcade sprint speeds and exclude rewinds/door transfers.
+    const moved = Math.hypot(player.position.x - startX, player.position.z - startZ);
+    stepSpeed = !busy && moved < 22 * dt ? Math.min(moved / dt, Math.hypot(glideX, glideZ)) : 0;
+    stepPhase = (stepPhase + Math.min(stepSpeed / 0.74, 2.45 + stepSpeed * 0.135) * dt) % 2;
     carried.visible = carrying;
     world.counterPack.visible = !carrying && !delivered;
 
@@ -2011,6 +1999,7 @@ export function startSackV2(
     updateTraffic(dt);
     updatePeds(dt);
     placeCamera(dt);
+    if (place === "street") world.benchChat(dt, player.position, camera);
     faceAvatar(dt);
     foodReceiver.update(camera);
     if (foodReceiver.active) avatar.visible = false;
@@ -2800,6 +2789,12 @@ export function startSackV2(
   }
 
   function updatePeds(dt: number) {
+    // Two radii prevent passers-by at the edge from turning the line around each frame.
+    const approaching = place === "street" && near(TINY_VENUE, atMarquee ? 15 : 10);
+    if (atMarquee !== approaching) {
+      atMarquee = approaching;
+      world.gatherAtMarquee(atMarquee);
+    }
     for (const ped of world.pedestrians) {
       const route = ped.userData.route as
         | {
@@ -2833,6 +2828,7 @@ export function startSackV2(
           ) {
             route.wait = 0.16;
             route.gait = 0;
+            ped.userData.gait = 0;
             continue;
           }
           const dx = target.x - ped.position.x;
@@ -2932,27 +2928,23 @@ export function startSackV2(
     )
       return;
     const mat = avatar.material as THREE.MeshBasicMaterial;
-    const speed = Math.hypot(glideX, glideZ);
-    // Four-beat cycle per ~5.6 m: stand, stride A, stand, stride B.
-    // A beat every 1.4 m: a running cadence (~2 strides/s) at the new default speed.
-    const beat = speed > 0.28 ? Math.floor(travel / 1.4) % 4 : 0;
-    const pair = strideFrames[face];
-    const stride = beat === 1 ? pair?.[0] : beat === 3 ? pair?.[1] : undefined;
-    const pose = stride ? `${face}-stride-${beat}` : face;
-    if (avatar.userData.pose === pose && mat.map) return;
-    const tex = stride ?? textures[face];
+    const walking = stepSpeed > 0.2 && !courtMatch && !(place === "court" && ballHeld);
+    const pose = walking ? `${face}-stride` : face;
+    const tex = textures[face];
     if (!tex) return;
-    if (avatar.userData.box !== face) {
+    if (avatar.userData.box !== pose) {
       const size = frameSize(characters.benji, face);
       avatar.geometry.dispose();
-      avatar.geometry = solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
-      avatar.userData.box = face;
+      avatar.geometry = walking
+        ? stridePlane(size, "benji", face)
+        : solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
+      avatar.userData.box = pose;
+      mat.map = tex;
+      mat.needsUpdate = true;
+      avatar.userData.pose = pose;
+      avatar.userData.face = face;
     }
-    mat.map = tex;
-    mat.needsUpdate = true;
-    avatar.position.set(0, 0, 0);
-    avatar.userData.pose = pose;
-    avatar.userData.face = face;
+    if (walking) stride(avatar.geometry, stepPhase, stepSpeed);
   }
 
   function rock(mesh: THREE.Object3D, _host: THREE.Object3D) {
@@ -2985,8 +2977,11 @@ export function startSackV2(
     const gait = (host.userData.gait as number) ?? 0;
     const phase = (host.userData.phase as number) ?? 0;
     const walkMap = face === "front" ? tex?.walk : undefined;
-    const stepping = Boolean(walkMap) && gait > 0.22 && ((phase % 1) + 1) % 1 >= 0.5;
-    const pose = stepping ? `${face}-walk` : face;
+    const walking = gait > 0.2;
+    // Retain the approved lead-foot keyframe once per two steps, not on both feet.
+    const beat = ((phase % 2) + 2) % 2;
+    const stepping = Boolean(walkMap) && walking && beat >= 1.32 && beat < 1.68;
+    const pose = stepping ? "front-walk" : walking ? `${face}-stride` : face;
     const uniform = courtUniforms.apply(
       mesh,
       asset?.id ?? "",
@@ -3000,14 +2995,9 @@ export function startSackV2(
         if (mesh.userData.box !== pose) {
           const size = frameSize(asset, stepping ? "walk" : face);
           mesh.geometry.dispose();
-          mesh.geometry = solePlane(
-            size.w,
-            size.h,
-            size.footPad,
-            size.pxH,
-            size.centerPx,
-            size.pxW,
-          );
+          mesh.geometry = walking && !stepping
+            ? stridePlane(size, asset.id ?? "", face)
+            : solePlane(size.w, size.h, size.footPad, size.pxH, size.centerPx, size.pxW);
           mesh.userData.box = pose;
         }
         mesh.userData.pose = pose;
@@ -3016,6 +3006,7 @@ export function startSackV2(
         mat.needsUpdate = true;
       }
     }
+    if (!uniform && walking && !stepping) stride(mesh.geometry, phase, gait);
     seatOnGround(mesh);
     // Within 2m of the camera a bright head can remain clearly visible even
     // at 12% opacity. Hide it completely; only use a ghost farther away when
@@ -3047,7 +3038,7 @@ export function startSackV2(
       mat.needsUpdate = true;
     }
     const s = presentScale(host);
-    mesh.scale.set(s, s, 1);
+    mesh.scale.set(s * profileSign(asset?.id ?? "", face), s, 1);
     const turnaround = Boolean(tex?.back && tex?.left && tex?.right);
     let cardYaw = toCam;
     if (!turnaround) {
@@ -3083,17 +3074,6 @@ export function startSackV2(
     avatar.rotation.x = 0;
     avatar.rotation.y = yawTo(avatar, camera.position);
     avatar.rotation.z = 0;
-    // Step motion: a bounce and a slight sway each stride, so walking reads even
-    // from behind (Benji's sheet only has a front-facing stride frame).
-    {
-      const sp = Math.hypot(glideX, glideZ);
-      if (sp > 0.28 && !courtMatch) {
-        const phase = (travel / 1.4) * Math.PI;
-        const amt = Math.min(1, sp / 7);
-        avatar.position.y = Math.abs(Math.sin(phase)) * 0.02 * amt;
-        // No side-to-side sway: with real stride frames it read as a waddle.
-      } else avatar.position.y *= 0.75;
-    }
     seatOnGround(avatar);
     avatar.position.y += courtMatch?.players[0]?.jump ?? 0;
     const rim = courtMatch ? matchRim(courtMatch, world.hoops) : world.hoop;
@@ -4211,6 +4191,7 @@ export function startSackV2(
           heading: host.userData.heading as number | undefined,
           face: mesh.userData.face as Facing | undefined,
           pose: mesh.userData.pose as string | undefined,
+          stride: strideSoles(mesh.geometry),
           src: image?.currentSrc || image?.src || "",
           loaded: Boolean(image?.complete && image.naturalWidth),
           visible: mesh.visible && host.parent?.visible !== false,
@@ -4399,6 +4380,9 @@ export function startSackV2(
         up: { x: r(camera.up.x), y: r(camera.up.y), z: r(camera.up.z) },
         place,
       };
+    },
+    benchLine() {
+      return world.benchChat.line();
     },
     peds() {
       return world.pedestrians.map((ped) => ({

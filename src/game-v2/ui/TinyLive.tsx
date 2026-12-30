@@ -168,7 +168,7 @@ export function TinyLive({ muted, volume, onMute, onExit, asset = localAsset }: 
       />
       <canvas
         ref={canvas}
-        aria-label="Tiny sings with a keyboardist and bassist in front of four fans"
+        aria-label="Tiny sings with a keyboardist and bassist as a crowd gathers"
       />
       <header>
         <div className="tiny-location">

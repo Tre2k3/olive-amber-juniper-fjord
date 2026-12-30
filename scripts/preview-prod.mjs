@@ -2,7 +2,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Never inject Grok's app-builder script in the offline/desktop copy (set to "1" to opt in).
@@ -50,7 +50,7 @@ function fileFromUrl(urlPath) {
     return BAD_REQUEST; // malformed percent-encoding: a plain 400, never a stack trace
   }
   const full = normalize(join(staticDir, pathname));
-  if (full !== staticDir && !full.startsWith(`${staticDir}/`)) return null;
+  if (full !== staticDir && !full.startsWith(staticDir + sep)) return null;
   return full;
 }
 

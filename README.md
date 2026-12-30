@@ -24,6 +24,8 @@ Open the preview. Press **ENTER MEMPHIS**.
 | `node scripts/commerce-smoke.mjs` | BUY IRL / catalog |
 | `node scripts/save-smoke.mjs` | Save versioning / no double rewards |
 | `node scripts/tiny-live-smoke.mjs` | Concert entry, sound, both sets and return to the street (preview running) |
+| `node scripts/street-life-smoke.mjs` | Bench dialogue, the Beale crowd and riverfront clearance (preview running) |
+| `node scripts/stride-test.mjs` | Directional walk cycles and planted shoes across the street cast |
 
 ## Controls
 
@@ -32,6 +34,8 @@ Open the preview. Press **ENTER MEMPHIS**.
 **Mobile:** left stick, camera drag, interact, run, jump, shoot. Landscape preferred. Portrait shows a rotate prompt.
 
 **Tiny Live:** Follow the pink music note on Beale Street to the TINY marquee and press E or tap the prompt. While free-roaming on the street, the pause menu also opens the show. C (or RB/R1) cycles Auto, Close and Stage cameras. Space plays/pauses, N switches recordings, E cheers, X mutes and Esc returns you to your spot. On a standard controller use X/Square to play, Y/Triangle to switch sets, A/Cross to cheer and B/Circle to leave. Recordings and stage sheets load on entry, not at startup.
+
+**Street life:** Stop by the bench between 2416 and 2420 to hear the neighbors talk. Near the TINY marquee, two pairs of fans walk up and leave the center aisle open. In the show, use Stage view to watch the two early arrivals joined by six more fans. The audience follows the playback position, including when you seek or switch sets.
 
 ## What this is
 

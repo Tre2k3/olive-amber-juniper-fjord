@@ -34,6 +34,7 @@ import {
 } from "./kits/props";
 import { addGround, clearGround } from "./ground";
 import { characterMaterial, footMarker, plantFeet, solePlane, solidCutout } from "./feet";
+import { buildBenchChat } from "./bench-chat";
 import { buildDistricts, type DistrictAnchors } from "./districts";
 import { buildHaunt, type HauntWorld } from "./haunt";
 import { buildGoal } from "./kits/hoop";
@@ -59,6 +60,7 @@ export type SliceWorld = {
   scene: THREE.Scene;
   /** One-of-each cast: claim a pedestrian look; null when everyone is already placed. */
   claimPedestrian: (asset: Spawnable) => Spawnable | null;
+  gatherAtMarquee: (near: boolean) => void;
   /** The six courtside fans, reserved before anyone else is placed. */
   courtFanCast: Spawnable[];
   solids: Record<"street" | "home" | "hq" | "haunt", Solid[]>;
@@ -95,6 +97,7 @@ export type SliceWorld = {
   skyNight: THREE.Texture;
   counterPack: THREE.Object3D;
   figureMats: THREE.MeshBasicMaterial[];
+  benchChat: ReturnType<typeof buildBenchChat>;
   districts: DistrictAnchors;
 };
 
@@ -821,6 +824,7 @@ export function buildSlice(): SliceWorld {
   picketFence(22.2, 9.45, 2.4, exterior);
   picketFence(48.2, 9.15, 2.2, exterior);
   bench(8.4, 8.15, Math.PI, exterior);
+  const benchChat = buildBenchChat(exterior, streetSolids, figureMats);
   planter(5.5, 8.2, exterior);
   box(
     3.4,
@@ -1492,7 +1496,10 @@ export function buildSlice(): SliceWorld {
       one.userData.partner = two;
       two.userData.partner = one;
     }
+    return [one, two] as const;
   };
+  // Reserve the front-row pair before the shared cast fills the rest of the block.
+  const [lavenderFan, yellowFan] = chat(P.male23, P.female21, 69.85, -61.75, 0.95, 0.35);
   // Claim these walkers before the HQ and Beale groups borrow from the shared pool.
   // At each end of the walk, turn toward the game, river, neon or shop window.
   pace(
@@ -1566,7 +1573,32 @@ export function buildSlice(): SliceWorld {
   // Beale: knots of people outside the shops.
   chat(P.male05, P.female06, 52.2, -61.35);
   chat(P.female04, P.male01, 64.4, -61.3);
-  chat(P.male02, P.female03, 73.2, -61.4, 0.8, 0.25);
+  const [eastLead, eastFriend] = chat(P.male02, P.female03, 77, -61.25, 0.9, 0.28);
+  // Pairs advance in single file, leaving Benji an aisle under the sign. Reuse
+  // the sidewalk gait and steering, but hold each stop until proximity changes.
+  function guest(ped: THREE.Group | null, x: number, z: number, delay: number) {
+    if (!ped) return null;
+    const { x: homeX, z: homeZ } = ped.position;
+    const path = {
+      pts: [{ x: homeX, z: homeZ }, { x, z }],
+      i: 0, dir: 1, phase: homeX, speed: 1.25, wait: Infinity, stopSeconds: Infinity,
+    };
+    ped.userData.idle = false;
+    ped.userData.route = path;
+    return (near: boolean) => {
+      path.i = near ? 1 : 0;
+      path.wait = near ? delay : 1 - delay;
+    };
+  }
+  const guests = [
+    guest(yellowFan, 73.05, -61.15, 0),
+    guest(lavenderFan, 72, -61.72, 0.46),
+    guest(eastLead, 74.94, -61.38, 0.29),
+    guest(eastFriend, 75.85, -60.98, 0.78),
+  ];
+  const gatherAtMarquee = (near: boolean) => {
+    for (const depart of guests) depart?.(near);
+  };
   stand(P.male06, 58.6, -61.45);
   // Riverfront: couples at the rail and two more on the promenade.
   chat(P.female05, P.male07, -30.5, -65.35, 0.75, 0);
@@ -1728,6 +1760,7 @@ export function buildSlice(): SliceWorld {
   return {
     scene,
     claimPedestrian: claim,
+    gatherAtMarquee,
     courtFanCast,
     solids: { street: streetSolids, home: homeSolids, hq: hqSolids, haunt: hauntSolids },
     exterior,
@@ -1763,6 +1796,7 @@ export function buildSlice(): SliceWorld {
     skyNight,
     counterPack,
     figureMats,
+    benchChat,
     districts,
   };
 }

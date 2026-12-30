@@ -45,8 +45,19 @@ try {
   // Reproduce a callback queued before the world finished building, even on fast CI.
   await page.addInitScript(() => {
     // Observe the actual composite, not a second copy of the timing algorithm.
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.closest('[data-testid="tiny-live"]')) window.fanFrames = new Set();
+      return clear.apply(this, args);
+    };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
+      // A walk pose may be drawn in three parts. Count unique atlas cells,
+      // using the torso origin for a split sprite.
+      if (/\/game-v2\/tiny\/(fans|cheer|arrivals)\.webp$/.test(image.src)) {
+        const [x, y] = args;
+        if (y % (image.height / 2) === 0) window.fanFrames.add([image.src, x, y].join(":"));
+      }
       if (image.src?.endsWith("/game-v2/tiny/mouths.webp")) {
         window.lastLip = {
           shape: args[0] / args[2],
@@ -158,6 +169,21 @@ try {
     assert.equal(Math.floor(lip.row / 4) + 1, set, "Wrong costume at " + seconds);
     return lip;
   };
+  for (const [time, count] of [
+    [0.05, 2],
+    [3.2, 6],
+    [6.35, 8],
+    [0.05, 2],
+  ]) {
+    await audio.evaluate((a, t) => {
+      window.lastLip = null;
+      a.currentTime = t;
+    }, time);
+    await page.waitForFunction(() => window.lastLip);
+    assert.equal(await page.evaluate(() => window.fanFrames.size), count, "Crowd at " + time);
+    await shot("audience-" + count);
+  }
+  console.log("PASS: fans gather in stages, and seeking back resets the audience");
   await page.keyboard.press("KeyC");
   await camera.filter({ hasText: "Close" }).waitFor();
   const note = await checkLip(7.8, 13, 1);

@@ -141,6 +141,8 @@ export const characters = {
     female19: { id: "ped-river-jogger", height: 1.7, views: { ...turnaround("pedestrians/river_jogger", "webp"), walk: cut("/game-v2/characters/pedestrians/river_jogger/walk.webp") } },
     male22: { id: "ped-denim-photographer", height: 1.81, views: { ...turnaround("pedestrians/denim_photographer", "webp"), walk: cut("/game-v2/characters/pedestrians/denim_photographer/walk.webp") } },
     female20: { id: "ped-olive-shopper", height: 1.68, views: { ...turnaround("pedestrians/olive_shopper", "webp"), walk: cut("/game-v2/characters/pedestrians/olive_shopper/walk.webp") } },
+    male23: { id: "ped-lavender-fan", height: 1.8, views: { ...turnaround("pedestrians/lavender_fan", "webp"), walk: cut("/game-v2/characters/pedestrians/lavender_fan/walk.webp") } },
+    female21: { id: "ped-yellow-fan", height: 1.74, views: { ...turnaround("pedestrians/yellow_fan", "webp"), walk: cut("/game-v2/characters/pedestrians/yellow_fan/walk.webp") } },
   },
 } as const satisfies Record<string, CharacterAsset | Record<string, CharacterAsset>>;
 

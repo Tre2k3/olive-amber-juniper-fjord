@@ -245,7 +245,7 @@ export function dressBealeNightlife(
     [22, -48.6, 0xff556b], [34.0, -48.6, 0xffb66a],
     [52.2, -48.6, 0x65ffb6], [65.7, -48.6, 0x73bfff],
     [33.1, -60.5, 0xffbc62], [44.1, -60.5, 0xffd17b],
-    [64.8, -60.5, 0xb887ff],
+    [64.8, -60.5, 0xb887ff], [72.4, -60.85, 0xff4388], [75.45, -60.85, 0x50c7ff],
   ] as const) {
     neonPool(group, x, z, color, neonPools);
   }
